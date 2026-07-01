@@ -4,10 +4,12 @@ import type {
     JointStress,
     MovementPattern,
   } from "../types/exercise";
+  import type { TrainingIntent } from "../types/intent";
   
   import { EXERCISES } from "../lib/exerciseLibrary";
   
   type ExerciseSearchCriteria = {
+    intent?: TrainingIntent;
     movementPattern?: MovementPattern;
     primaryGoal?: Exercise["primaryGoal"];
     availableEquipment?: Equipment[];
@@ -31,6 +33,10 @@ import type {
     criteria: ExerciseSearchCriteria
   ): Exercise[] {
     return Object.values(EXERCISES).filter((exercise) => {
+      if (criteria.intent && !exercise.intents.includes(criteria.intent)) {
+        return false;
+      }
+  
       if (
         criteria.movementPattern &&
         exercise.movementPattern !== criteria.movementPattern

@@ -1,5 +1,6 @@
 import { MissionCard } from "../components/MissionCard";
 import { buildDecision } from "../engine/decisionEngine";
+import { findExercises } from "../engine/exerciseSearch";
 import { getTodaySession } from "../lib/training";
 import { WEEKLY_OBJECTIVES } from "../lib/objectives";
 import { TODAY_STATE } from "../lib/state";
@@ -57,6 +58,16 @@ const coachDecision = buildDecision({
   objectives: WEEKLY_OBJECTIVES,
 });
 
+const squatAlternatives = findExercises({
+  movementPattern: "squat",
+  primaryGoal: "strength",
+  availableEquipment: TODAY_STATE.equipment,
+  maxJointStress: {
+    lowerBack: "moderate",
+    hip: "moderate",
+  },
+});
+
 export default function Home() {
   return (
     <main className="min-h-screen bg-neutral-950 text-white flex items-center justify-center p-6">
@@ -86,6 +97,24 @@ export default function Home() {
             {coachDecision.reasons.map((reason) => (
               <p key={reason} className="text-sm text-neutral-400">
                 • {reason}
+              </p>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-6 rounded-2xl bg-neutral-950 p-5">
+          <p className="text-sm uppercase tracking-[0.2em] text-neutral-500">
+            Exercise Search Test
+          </p>
+
+          <h3 className="mt-3 text-xl font-semibold">
+            Squat Strength Options
+          </h3>
+
+          <div className="mt-4 space-y-2">
+            {squatAlternatives.map((exercise) => (
+              <p key={exercise.id} className="text-sm text-neutral-400">
+                • {exercise.name}
               </p>
             ))}
           </div>

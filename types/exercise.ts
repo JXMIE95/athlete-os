@@ -1,3 +1,5 @@
+import type { TrainingIntent } from "./intent";
+
 export type ExerciseCategory =
   | "warmup"
   | "skill"
@@ -53,6 +55,8 @@ export type Exercise = {
     | "mobility"
     | "skill"
     | "tendon_capacity";
+
+  intents: TrainingIntent[];
 
   jointStress: {
     shoulder?: JointStress;
