@@ -1,4 +1,4 @@
-import type { TrainingObjective } from "../types/objective";
+import type { TrainingObjective } from "../types/objectives";
 
 export const WEEKLY_OBJECTIVES: TrainingObjective[] = [
   {

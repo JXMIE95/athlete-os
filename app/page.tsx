@@ -1,5 +1,8 @@
 import { MissionCard } from "../components/MissionCard";
+import { buildDecision } from "../engine/decisionEngine";
 import { getTodaySession } from "../lib/training";
+import { WEEKLY_OBJECTIVES } from "../lib/objectives";
+import { TODAY_STATE } from "../lib/state";
 import type { Athlete } from "../types/athlete";
 
 const athlete: Athlete = {
@@ -48,6 +51,12 @@ const athlete: Athlete = {
 
 const todaySession = getTodaySession(athlete);
 
+const coachDecision = buildDecision({
+  athlete,
+  state: TODAY_STATE,
+  objectives: WEEKLY_OBJECTIVES,
+});
+
 export default function Home() {
   return (
     <main className="min-h-screen bg-neutral-950 text-white flex items-center justify-center p-6">
@@ -60,11 +69,27 @@ export default function Home() {
           Today&apos;s Mission
         </h1>
 
-        <p className="mt-3 text-neutral-400">
-          {todaySession.mission}
-        </p>
+        <p className="mt-3 text-neutral-400">{todaySession.mission}</p>
 
         <MissionCard session={todaySession} />
+
+        <div className="mt-6 rounded-2xl bg-neutral-950 p-5">
+          <p className="text-sm uppercase tracking-[0.2em] text-neutral-500">
+            Coach Decision
+          </p>
+
+          <h3 className="mt-3 text-xl font-semibold">
+            {coachDecision.chosenObjective.name}
+          </h3>
+
+          <div className="mt-4 space-y-2">
+            {coachDecision.reasons.map((reason) => (
+              <p key={reason} className="text-sm text-neutral-400">
+                • {reason}
+              </p>
+            ))}
+          </div>
+        </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3">
           {todaySession.focus.map((item) => (
