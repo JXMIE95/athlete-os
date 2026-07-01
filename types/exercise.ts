@@ -7,10 +7,61 @@ export type ExerciseCategory =
   | "conditioning"
   | "mobility";
 
+export type MovementPattern =
+  | "squat"
+  | "hinge"
+  | "push"
+  | "pull"
+  | "carry"
+  | "rotate"
+  | "locomotion"
+  | "jump"
+  | "throw"
+  | "core"
+  | "mobility";
+
+export type Equipment =
+  | "barbell"
+  | "dumbbell"
+  | "kettlebell"
+  | "sled"
+  | "rings"
+  | "cable"
+  | "machine"
+  | "medicine_ball"
+  | "bodyweight"
+  | "box"
+  | "bike"
+  | "ski_erg"
+  | "none";
+
+export type JointStress = "low" | "moderate" | "high";
+
 export type Exercise = {
   id: string;
   name: string;
   category: ExerciseCategory;
+
+  movementPattern: MovementPattern;
+  equipment: Equipment[];
+
+  primaryGoal:
+    | "strength"
+    | "power"
+    | "hypertrophy"
+    | "conditioning"
+    | "mobility"
+    | "skill"
+    | "tendon_capacity";
+
+  jointStress: {
+    shoulder?: JointStress;
+    hip?: JointStress;
+    lowerBack?: JointStress;
+    knee?: JointStress;
+    ankle?: JointStress;
+  };
+
   sets?: number;
   reps?: string;
   duration?: string;
