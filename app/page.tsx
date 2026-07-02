@@ -2,8 +2,8 @@ import { MissionCard } from "../components/MissionCard";
 import { buildDecision } from "../engine/decisionEngine";
 import { findExercises } from "../engine/exerciseSearch";
 import { getTodaySession } from "../lib/training";
-import { WEEKLY_OBJECTIVES } from "../lib/objectives";
-import { TODAY_STATE } from "../lib/state";
+import { WEEKLY_OBJECTIVES } from "../data/objectives";
+import { TODAY_STATE } from "../data/state";
 import type { Athlete } from "../types/athlete";
 
 const athlete: Athlete = {

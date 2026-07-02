@@ -39,6 +39,28 @@ export type Equipment =
 
 export type JointStress = "low" | "moderate" | "high";
 
+export type MuscleGroup =
+  | "quads"
+  | "hamstrings"
+  | "glutes"
+  | "calves"
+  | "chest"
+  | "back"
+  | "shoulders"
+  | "triceps"
+  | "biceps"
+  | "core"
+  | "hip_flexors";
+
+export type Contraindication =
+  | "shoulder"
+  | "hip"
+  | "lower_back"
+  | "knee"
+  | "ankle"
+  | "wrist"
+  | "elbow";
+
 export type Exercise = {
   id: string;
   name: string;
@@ -57,6 +79,15 @@ export type Exercise = {
     | "tendon_capacity";
 
   intents: TrainingIntent[];
+
+  difficulty: number;
+  fatigueScore: number;
+  recoveryScore: number;
+
+  primaryMuscles: MuscleGroup[];
+  secondaryMuscles: MuscleGroup[];
+  contraindications: Contraindication[];
+  coachingCues: string[];
 
   jointStress: {
     shoulder?: JointStress;
