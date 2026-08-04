@@ -1,0 +1,206 @@
+import type { TrainingObjective } from "../types/objectives";
+import type { TrainingDebt } from "../types/trainingDebt";
+import type {
+  ExercisePerformanceRecord,
+  SessionResultSummary,
+} from "../types/sessionResult";
+import type { TrainingSession } from "../types/session";
+import type { SessionSetLogs } from "../types/setLog";
+import { getSetCount } from "../lib/sessionSets";
+
+export function summarizeSession(
+  session: TrainingSession,
+  setLogs: SessionSetLogs
+): SessionResultSummary {
+  let totalSets = 0;
+  let completedSets = 0;
+  let missedSets = 0;
+  const rpeValues: number[] = [];
+
+  for (const sessionExercise of session.exercises) {
+    const expected = getSetCount(sessionExercise.prescription);
+    totalSets += expected;
+
+    const logs = setLogs[sessionExercise.id] ?? [];
+    const unlogged = Math.max(0, expected - logs.length);
+    missedSets += unlogged;
+
+    for (const log of logs) {
+      if (log.quality === "missed") {
+        missedSets += 1;
+      } else {
+        completedSets += 1;
+      }
+
+      if (log.actualRPE !== undefined) {
+        rpeValues.push(log.actualRPE);
+      }
+    }
+  }
+
+  return {
+    totalSets,
+    completedSets,
+    missedSets,
+    completionRate: totalSets > 0 ? completedSets / totalSets : 0,
+    averageRPE:
+      rpeValues.length > 0
+        ? Math.round(
+            (rpeValues.reduce((sum, value) => sum + value, 0) / rpeValues.length) *
+              10
+          ) / 10
+        : undefined,
+  };
+}
+
+export function updateExercisePerformanceFromSession(
+  performance: Record<string, ExercisePerformanceRecord>,
+  session: TrainingSession,
+  setLogs: SessionSetLogs,
+  completedAt: string
+): Record<string, ExercisePerformanceRecord> {
+  const next = { ...performance };
+
+  for (const sessionExercise of session.exercises) {
+    const logs = (setLogs[sessionExercise.id] ?? []).filter(
+      (log) => log.quality !== "missed"
+    );
+
+    if (logs.length === 0) continue;
+
+    const lastSet = logs[logs.length - 1];
+    const exerciseId = sessionExercise.exercise.id;
+    const existing = next[exerciseId];
+
+    next[exerciseId] = {
+      exerciseId,
+      lastWeight: lastSet.actualWeight ?? lastSet.targetWeight,
+      lastReps: lastSet.actualReps,
+      lastTargetRPE: lastSet.targetRPE ?? sessionExercise.prescription.targetRPE,
+      lastRPE: lastSet.actualRPE,
+      lastCompletedAt: completedAt,
+      sessionCount: (existing?.sessionCount ?? 0) + 1,
+    };
+  }
+
+  return next;
+}
+
+export function updateObjectivesAfterSession(
+  objectives: TrainingObjective[],
+  objectiveId: string,
+  summary: SessionResultSummary
+): { objectives: TrainingObjective[]; statusMessage: string } {
+  if (objectiveId === "recovery-movement") {
+    return {
+      objectives,
+      statusMessage:
+        "Recovery movement logged — weekly missions unchanged.",
+    };
+  }
+
+  const objective = objectives.find((item) => item.id === objectiveId);
+
+  if (!objective) {
+    return {
+      objectives,
+      statusMessage: "Session logged, but the linked objective could not be found.",
+    };
+  }
+
+  const missedRate =
+    summary.totalSets > 0 ? summary.missedSets / summary.totalSets : 1;
+
+  if (summary.completionRate >= 0.7 && missedRate < 0.35) {
+    return {
+      objectives: objectives.map((item) =>
+        item.id === objectiveId ? { ...item, status: "completed" } : item
+      ),
+      statusMessage: `${objective.name} marked complete — solid session.`,
+    };
+  }
+
+  if (summary.completionRate >= 0.4) {
+    return {
+      objectives: objectives.map((item) =>
+        item.id === objectiveId ? { ...item, status: "pending" } : item
+      ),
+      statusMessage: `${objective.name} stays active — volume was below target today.`,
+    };
+  }
+
+  return {
+    objectives: objectives.map((item) =>
+      item.id === objectiveId ? { ...item, status: "deferred" } : item
+    ),
+    statusMessage: `${objective.name} deferred — we'll rebuild this mission when you're ready.`,
+  };
+}
+
+function addTrainingDebt(
+  debt: TrainingDebt[],
+  params: {
+    objectiveId: string;
+    amount: number;
+    priority: number;
+    reason: TrainingDebt["reason"];
+    createdWeek?: number;
+  }
+): TrainingDebt[] {
+  return [
+    ...debt,
+    {
+      id: `debt-${params.objectiveId}-${Date.now()}`,
+      objectiveId: params.objectiveId,
+      amount: params.amount,
+      priority: params.priority,
+      createdWeek: params.createdWeek ?? 1,
+      reason: params.reason,
+      resolved: false,
+    },
+  ];
+}
+
+export function updateTrainingDebtAfterSession(
+  trainingDebt: TrainingDebt[],
+  objectives: TrainingObjective[],
+  objectiveId: string,
+  summary: SessionResultSummary
+): TrainingDebt[] {
+  if (objectiveId === "recovery-movement") {
+    return trainingDebt;
+  }
+
+  if (
+    summary.completionRate >= 0.7 &&
+    summary.missedSets / Math.max(summary.totalSets, 1) < 0.35
+  ) {
+    return trainingDebt.map((entry) =>
+      entry.objectiveId === objectiveId && !entry.resolved
+        ? { ...entry, resolved: true }
+        : entry
+    );
+  }
+
+  if (summary.completionRate >= 0.4) {
+    const objective = objectives.find((item) => item.id === objectiveId);
+    if (!objective) return trainingDebt;
+    const gap = Math.round((1 - summary.completionRate) * objective.priority);
+    return addTrainingDebt(trainingDebt, {
+      objectiveId,
+      amount: Math.max(15, gap),
+      priority: objective.priority,
+      reason: "reduced_volume",
+    });
+  }
+
+  const objective = objectives.find((item) => item.id === objectiveId);
+  if (!objective) return trainingDebt;
+
+  return addTrainingDebt(trainingDebt, {
+    objectiveId,
+    amount: Math.max(25, Math.round(objective.priority * 0.6)),
+    priority: objective.priority,
+    reason: "missed_exercise",
+  });
+}

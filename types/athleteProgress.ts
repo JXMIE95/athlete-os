@@ -1,0 +1,33 @@
+import type { TrainingObjective } from "./objectives";
+import type { TrainingDebt } from "./trainingDebt";
+import type {
+  CompletedSessionResult,
+  ExercisePerformanceRecord,
+} from "./sessionResult";
+import type { AthleteAdaptationState } from "./adaptation";
+import type { AthleteLearningProfile } from "./learning";
+import type { BlueprintId } from "./movement";
+import type { StarterProgram } from "./onboarding";
+import type { CompetitionTarget } from "./competition";
+import type { WeekSchedule } from "./weekSchedule";
+
+export type AthleteOnboardingSnapshot = {
+  completedAt: string;
+  blueprintId: BlueprintId;
+  starterProgram: StarterProgram;
+  foundationWeekActive: boolean;
+  trainingDays: number[];
+  competition?: CompetitionTarget;
+};
+
+export type AthleteProgress = {
+  objectives: TrainingObjective[];
+  trainingDebt: TrainingDebt[];
+  sessionHistory: CompletedSessionResult[];
+  exercisePerformance: Record<string, ExercisePerformanceRecord>;
+  adaptation?: AthleteAdaptationState;
+  learning?: AthleteLearningProfile;
+  onboarding?: AthleteOnboardingSnapshot;
+  /** Day→mission assignments for the current calendar week (updated on schedule changes). */
+  weekSchedule?: WeekSchedule;
+};

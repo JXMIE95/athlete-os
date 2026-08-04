@@ -1,4 +1,15 @@
-import type { Exercise } from "./exercise";
+import type { SessionExercise } from "./sessionExercise";
+import type { SessionNarrative } from "./blockSession";
+import type { ExerciseSwapKind } from "../engine/exerciseSwap";
+
+export type ExerciseSwapRecord = {
+  fromExerciseId: string;
+  fromExerciseName: string;
+  toExerciseId: string;
+  toExerciseName: string;
+  kind: ExerciseSwapKind;
+  swappedAt: string;
+};
 
 export type TrainingSession = {
   id: string;
@@ -8,5 +19,12 @@ export type TrainingSession = {
   mission: string;
   duration: number;
   focus: string[];
-  exercises: Exercise[];
+  exercises: SessionExercise[];
+  sessionIntro?: string;
+  prepFocus?: string;
+  sessionNarrative?: SessionNarrative;
+  /** Optional recovery-day session — does not affect weekly mission progress. */
+  isRecoverySession?: boolean;
+  /** Swaps made during the live session — fed into learning on completion. */
+  exerciseSwaps?: ExerciseSwapRecord[];
 };

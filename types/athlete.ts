@@ -1,3 +1,5 @@
+import type { Equipment } from "./exercise";
+
 export type Goal =
   | "lose_fat"
   | "build_muscle"
@@ -28,8 +30,12 @@ export type Athlete = {
   heightCm: number;
   weightKg: number;
   trainingAge: TrainingAge;
+  /** @deprecated Derived from trainingDays.length — kept for engine compat */
   availableDays: 3 | 4 | 5;
+  /** Days of week: 0=Sun … 6=Sat */
+  trainingDays: number[];
   goals: Goal[];
   injuries: Injury[];
   baselineLifts: BaselineLift[];
+  equipmentAccess: Equipment[];
 };

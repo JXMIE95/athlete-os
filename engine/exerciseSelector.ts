@@ -1,0 +1,695 @@
+import type { Athlete, TrainingAge } from "../types/athlete";
+import type {
+  Contraindication,
+  Equipment,
+  Exercise,
+  ExerciseCategory,
+} from "../types/exercise";
+import type { TrainingIntent } from "../types/intent";
+import type { BlueprintId } from "../types/movement";
+import {
+  canonicalPattern,
+  type MovementPriorityRank,
+  type MovementRequirement,
+} from "../types/movement";
+import type { SessionComponent } from "../types/sessionBlueprint";
+import type { PrescriptionSlot } from "../types/prescription";
+import type { ExercisePerformanceRecord } from "../types/sessionResult";
+import type { AthleteState } from "../types/state";
+import type { TrainingObjective } from "../types/objectives";
+import type { AthleteLearningProfile } from "../types/learning";
+import { recommendExerciseBias } from "./learningEngine";
+import { EXERCISES } from "../data/exerciseLibrary";
+import { painContraindications } from "./painAdaptation";
+import type { ExerciseSearchCriteria } from "./exerciseSearch";
+import type { ReadinessReport } from "./readiness";
+import { calculateReadiness } from "./readiness";
+import {
+  resolveExercise,
+  graphHasContraindication,
+  graphHasEquipment,
+  graphJointStressOk,
+  graphMatchesBlueprint,
+  graphMatchesIntent,
+  graphPatternMatches,
+} from "./exerciseGraph";
+import type { ExerciseGraphNode } from "../types/exerciseGraph";
+import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
+
+export type ExerciseSelectionContext = {
+  athlete: Athlete;
+  state: AthleteState;
+  readiness: ReadinessReport;
+  blueprintId: BlueprintId;
+  missionIntent: TrainingIntent;
+  maxJointStress?: ExerciseSearchCriteria["maxJointStress"];
+  maxDifficulty?: number;
+  excludeContraindications?: Contraindication[];
+  excludeExerciseIds?: Set<string>;
+  deprioritizeExerciseIds?: Set<string>;
+  learningProfile?: AthleteLearningProfile;
+};
+
+export type RankedExerciseCandidate = {
+  exercise: Exercise;
+  score: number;
+  factors: string[];
+};
+
+export type ExerciseSelectionResult = {
+  exercise?: Exercise;
+  requirement: MovementRequirement;
+  reasons: string[];
+  relaxed: string[];
+  candidateCount: number;
+  topCandidates: RankedExerciseCandidate[];
+};
+
+export type BlueprintExerciseSelectionInput = {
+  athlete: Athlete;
+  state: AthleteState;
+  readiness: ReadinessReport;
+  mission: TrainingObjective;
+  blueprintId: BlueprintId;
+  missionIntent: TrainingIntent;
+  movementRequirements: MovementPriorityRank[];
+  sessionComponents: SessionComponent[];
+  exercisePerformance?: Record<string, ExercisePerformanceRecord>;
+  maxJointStress?: ExerciseSearchCriteria["maxJointStress"];
+  maxDifficulty?: number;
+  deprioritizeExerciseIds?: Set<string>;
+  excludeExerciseIds?: Set<string>;
+  learningProfile?: AthleteLearningProfile;
+};
+
+export type BlueprintExerciseSelectionOutput = {
+  slots: PrescriptionSlot[];
+  reasons: string[];
+  skippedSlots: string[];
+};
+
+const TRAINING_AGE_DIFFICULTY_CEILING: Record<TrainingAge, number> = {
+  beginner: 3,
+  intermediate: 4,
+  advanced: 5,
+};
+
+const TRANSFER_QUALITIES: ExerciseGraphNode["primaryAthleticQuality"][] = [
+  "strength",
+  "power",
+  "skill",
+  "mobility",
+];
+
+function graphFor(exercise: Exercise): ExerciseGraphNode {
+  return resolveExercise(exercise).graph;
+}
+
+
+function patternMatches(
+  a: MovementRequirement["pattern"],
+  b: MovementRequirement["pattern"]
+): boolean {
+  if (a === b) return true;
+  return canonicalPattern(a) === canonicalPattern(b);
+}
+
+function hasEquipment(
+  graph: ExerciseGraphNode,
+  available: Equipment[]
+): boolean {
+  return graphHasEquipment(graph, available);
+}
+
+function jointStressOk(
+  graph: ExerciseGraphNode,
+  maxJointStress?: ExerciseSearchCriteria["maxJointStress"]
+): boolean {
+  return graphJointStressOk(graph, maxJointStress);
+}
+
+function contraindicationConflict(
+  graph: ExerciseGraphNode,
+  excluded?: Contraindication[]
+): boolean {
+  return graphHasContraindication(graph, excluded);
+}
+
+function buildSelectionContext(
+  input: Omit<BlueprintExerciseSelectionInput, "sessionComponents" | "movementRequirements">,
+  excludeExerciseIds: Set<string>
+): ExerciseSelectionContext {
+  const injuryContraindications = input.athlete.injuries
+    .filter((injury) => injury.severity >= 6)
+    .map((injury) => injury.area as Contraindication);
+
+  return {
+    athlete: input.athlete,
+    state: input.state,
+    readiness: input.readiness,
+    blueprintId: input.blueprintId,
+    missionIntent: input.missionIntent,
+    maxJointStress: input.maxJointStress,
+    maxDifficulty: input.maxDifficulty,
+    excludeContraindications: [
+      ...painContraindications(input.state),
+      ...injuryContraindications,
+    ],
+    excludeExerciseIds,
+    deprioritizeExerciseIds: input.deprioritizeExerciseIds,
+    learningProfile: input.learningProfile,
+  };
+}
+
+function requirementFromComponent(
+  component: SessionComponent,
+  missionIntent: TrainingIntent
+): MovementRequirement {
+  return {
+    id: `component-${component.kind}-${component.movementPattern ?? "any"}`,
+    pattern: component.movementPattern ?? "locomotion",
+    qualities: ["stability"],
+    intent: component.searchIntent ?? missionIntent,
+    priority: component.optional || component.filler ? "optional" : "required",
+    rationale: `Session slot: ${component.kind}`,
+    componentKind: component.kind,
+  };
+}
+
+function scoreExercise(
+  exercise: Exercise,
+  requirement: MovementRequirement,
+  context: ExerciseSelectionContext,
+  options?: { category?: ExerciseCategory; requirementRankScore?: number }
+): RankedExerciseCandidate {
+  const graph = graphFor(exercise);
+  const factors: string[] = [];
+  let score = 0;
+
+  if (graphPatternMatches(graph, requirement.pattern)) {
+    score += 40;
+    factors.push("pattern match");
+  } else {
+    score -= 20;
+    factors.push("pattern mismatch");
+  }
+
+  if (graphMatchesIntent(graph, requirement.intent)) {
+    score += 25;
+    factors.push("intent match");
+  } else if (graphMatchesIntent(graph, context.missionIntent)) {
+    score += 12;
+    factors.push("mission intent");
+  }
+
+  if (options?.category && graph.prescriptionCategory === options.category) {
+    score += 15;
+    factors.push("category fit");
+  } else if (
+    options?.category &&
+    graph.prescriptionCategory !== options.category
+  ) {
+    score -= 10;
+  }
+
+  if (hasEquipment(graph, context.athlete.equipmentAccess)) {
+    score += 20;
+    factors.push("equipment available");
+  } else {
+    score -= 80;
+    factors.push("equipment unavailable");
+  }
+
+  if (contraindicationConflict(graph, context.excludeContraindications)) {
+    return { exercise, score: -1000, factors: ["contraindicated"] };
+  }
+
+  if (!jointStressOk(graph, context.maxJointStress)) {
+    score -= 60;
+    factors.push("joint stress too high");
+  } else {
+    score += 8;
+    factors.push("joint stress acceptable");
+  }
+
+  const difficultyCeiling =
+    context.maxDifficulty ??
+    TRAINING_AGE_DIFFICULTY_CEILING[context.athlete.trainingAge];
+
+  if (graph.difficulty <= difficultyCeiling) {
+    score += 10;
+    factors.push("appropriate difficulty");
+  } else {
+    score -= 35;
+    factors.push("difficulty too high");
+  }
+
+  if (requirement.maxProgressionLevel !== undefined) {
+    const levelCap = requirement.maxProgressionLevel + 1;
+    if (graph.difficulty <= levelCap) {
+      score += 6;
+    } else {
+      score -= 15;
+      factors.push("above progression cap");
+    }
+  }
+
+  if (context.readiness.status === "red") {
+    if (graph.fatigueCost > 45) {
+      score -= 25;
+      factors.push("fatigue too high for red readiness");
+    }
+    score += graph.recoveryCost * 0.35;
+    if (graph.recoveryCost >= 20) factors.push("recovery-friendly");
+  } else if (context.readiness.status === "amber") {
+    if (graph.fatigueCost > 60) score -= 12;
+    score += graph.recoveryCost * 0.2;
+  } else {
+    if (graph.fatigueCost <= 50) score += 5;
+  }
+
+  if (context.athlete.trainingAge === "beginner") {
+    score += (6 - graph.difficulty) * 4;
+    if (graph.difficulty <= 2) factors.push("beginner-appropriate");
+  }
+
+  if (
+    context.athlete.trainingAge === "advanced" &&
+    context.readiness.status === "green" &&
+    TRANSFER_QUALITIES.includes(graph.primaryAthleticQuality)
+  ) {
+    score += 12;
+    score += graph.transferScore * 0.05;
+    factors.push("high athletic transfer");
+  }
+
+  if (graphMatchesBlueprint(graph, context.blueprintId)) {
+    score += 4;
+    factors.push("blueprint compatible");
+  }
+
+  if (requirement.freshRequired && graph.prescriptionCategory === "power") {
+    score += 8;
+    factors.push("fresh power slot");
+  }
+
+  if (options?.requirementRankScore) {
+    score += Math.min(30, options.requirementRankScore * 0.08);
+  }
+
+  const primaryGoal = context.athlete.goals[0];
+  if (primaryGoal === "athletic_performance") {
+    if (
+      ["sprint", "change_direction", "decelerate", "jump", "land"].includes(
+        exercise.movementPattern
+      )
+    ) {
+      score += 22;
+      factors.push("athletic performance goal");
+    }
+  } else if (primaryGoal === "lose_fat") {
+    if (
+      exercise.primaryGoal === "conditioning" ||
+      exercise.movementPattern === "locomotion"
+    ) {
+      score += 15;
+      factors.push("fat loss goal");
+    }
+  } else if (primaryGoal === "build_muscle") {
+    if (
+      exercise.primaryGoal === "strength" ||
+      exercise.category === "accessory"
+    ) {
+      score += 12;
+      factors.push("hypertrophy goal");
+    }
+  } else if (primaryGoal === "mobility") {
+    if (exercise.primaryGoal === "mobility") {
+      score += 18;
+      factors.push("mobility goal");
+    }
+  } else if (primaryGoal === "conditioning") {
+    if (
+      exercise.primaryGoal === "conditioning" ||
+      exercise.movementPattern === "locomotion"
+    ) {
+      score += 18;
+      factors.push("conditioning goal");
+    }
+  }
+
+  if (context.deprioritizeExerciseIds?.has(exercise.id)) {
+    score -= 500;
+    factors.push("already used this week");
+  }
+
+  if (graph.coachingTier === "gold") {
+    score += 35;
+    factors.push("gold standard");
+  } else if (graph.coachingTier === "extended") {
+    score -= 40;
+    factors.push("extended library");
+  }
+
+  if (context.learningProfile) {
+    const bias = recommendExerciseBias({
+      profile: context.learningProfile,
+      exerciseId: exercise.id,
+      pattern: exercise.movementPattern,
+      category: exercise.category,
+      equipment: exercise.equipment,
+      state: context.state,
+    });
+    if (bias !== 0) {
+      score += bias;
+      factors.push(bias > 0 ? "learning preference" : "learned avoidance");
+    }
+  }
+
+  return { exercise, score, factors };
+}
+
+function filterCandidates(
+  requirement: MovementRequirement,
+  context: ExerciseSelectionContext,
+  options?: {
+    category?: ExerciseCategory;
+    relaxIntent?: boolean;
+    relaxJointStress?: boolean;
+    relaxDifficulty?: boolean;
+    relaxContraindications?: boolean;
+  }
+): Exercise[] {
+  const difficultyCeiling =
+    options?.relaxDifficulty
+      ? 5
+      : context.maxDifficulty ??
+        TRAINING_AGE_DIFFICULTY_CEILING[context.athlete.trainingAge];
+
+  const contraindications = options?.relaxContraindications
+    ? undefined
+    : context.excludeContraindications;
+
+  const maxJointStress = options?.relaxJointStress
+    ? undefined
+    : context.maxJointStress;
+
+  return Object.values(EXERCISES).filter((exercise) => {
+    const graph = graphFor(exercise);
+
+    if (!graphPatternMatches(graph, requirement.pattern)) {
+      return false;
+    }
+
+    if (options?.category && graph.prescriptionCategory !== options.category) {
+      return false;
+    }
+
+    if (
+      !options?.relaxIntent &&
+      requirement.intent &&
+      !graphMatchesIntent(graph, requirement.intent) &&
+      !graphMatchesIntent(graph, context.missionIntent)
+    ) {
+      return false;
+    }
+
+    if (graph.difficulty > difficultyCeiling) return false;
+    if (!hasEquipment(graph, context.athlete.equipmentAccess)) return false;
+    if (contraindicationConflict(graph, contraindications)) return false;
+    if (!jointStressOk(graph, maxJointStress)) return false;
+    if (context.excludeExerciseIds?.has(exercise.id)) return false;
+
+    return true;
+  });
+}
+
+export function rankExerciseCandidates(
+  requirement: MovementRequirement,
+  context: ExerciseSelectionContext,
+  options?: {
+    category?: ExerciseCategory;
+    requirementRankScore?: number;
+    candidates?: Exercise[];
+  }
+): RankedExerciseCandidate[] {
+  const pool =
+    options?.candidates ??
+    filterCandidates(requirement, context, {
+      category: options?.category,
+    });
+
+  return pool
+    .map((exercise) =>
+      scoreExercise(exercise, requirement, context, {
+        category: options?.category,
+        requirementRankScore: options?.requirementRankScore,
+      })
+    )
+    .filter((entry) => entry.score > -500)
+    .sort((a, b) => b.score - a.score);
+}
+
+export function explainExerciseSelection(
+  result: ExerciseSelectionResult
+): string[] {
+  const lines = [...result.reasons];
+  if (result.exercise && result.topCandidates[0]) {
+    lines.push(
+      `Top candidate: ${result.exercise.name} (score ${Math.round(result.topCandidates[0].score)}).`
+    );
+    lines.push(`Factors: ${result.topCandidates[0].factors.join(", ")}.`);
+  }
+  if (result.relaxed.length > 0) {
+    lines.push(`Relaxed constraints: ${result.relaxed.join(", ")}.`);
+  }
+  return lines;
+}
+
+export function selectExerciseForRequirement(
+  requirement: MovementRequirement,
+  context: ExerciseSelectionContext,
+  options?: {
+    category?: ExerciseCategory;
+    requirementRankScore?: number;
+  }
+): ExerciseSelectionResult {
+  const relaxed: string[] = [];
+  const reasons: string[] = [
+    `Movement requirement: ${requirement.pattern} (${requirement.intent}) — ${requirement.rationale}`,
+  ];
+
+  const attempts: Array<{
+    label?: string;
+    relax: Parameters<typeof filterCandidates>[2];
+  }> = [
+    { relax: { category: options?.category } },
+    { label: "intent", relax: { category: options?.category, relaxIntent: true } },
+    {
+      label: "joint stress",
+      relax: {
+        category: options?.category,
+        relaxIntent: true,
+        relaxJointStress: true,
+      },
+    },
+    {
+      label: "difficulty",
+      relax: {
+        category: options?.category,
+        relaxIntent: true,
+        relaxJointStress: true,
+        relaxDifficulty: true,
+      },
+    },
+    {
+      label: "contraindications",
+      relax: {
+        relaxIntent: true,
+        relaxJointStress: true,
+        relaxDifficulty: true,
+        relaxContraindications: true,
+      },
+    },
+  ];
+
+  for (const attempt of attempts) {
+    const candidates = filterCandidates(requirement, context, attempt.relax);
+    const ranked = rankExerciseCandidates(requirement, context, {
+      category: attempt.relax?.category ? options?.category : undefined,
+      requirementRankScore: options?.requirementRankScore,
+      candidates,
+    });
+
+    if (ranked.length > 0) {
+      if (attempt.label) relaxed.push(attempt.label);
+      const winner = ranked[0];
+      reasons.push(
+        `Selected ${winner.exercise.name} for ${requirement.pattern} — ${winner.factors.slice(0, 4).join(", ")}.`
+      );
+      return {
+        exercise: winner.exercise,
+        requirement,
+        reasons,
+        relaxed,
+        candidateCount: ranked.length,
+        topCandidates: ranked.slice(0, 5),
+      };
+    }
+  }
+
+  reasons.push(`No exercise found for ${requirement.pattern} requirement.`);
+  return {
+    exercise: undefined,
+    requirement,
+    reasons,
+    relaxed,
+    candidateCount: 0,
+    topCandidates: [],
+  };
+}
+
+function pickRequirementForComponent(
+  component: SessionComponent,
+  missionIntent: TrainingIntent,
+  requirements: MovementPriorityRank[],
+  usedRequirementIds: Set<string>
+): MovementPriorityRank | MovementRequirement {
+  const pattern = component.movementPattern;
+  const intent = component.searchIntent ?? missionIntent;
+
+  const match = requirements.find(
+    (req) =>
+      !usedRequirementIds.has(req.id) &&
+      (!pattern || patternMatches(req.pattern, pattern)) &&
+      (req.intent === intent || req.intent === missionIntent)
+  );
+
+  if (match) return match;
+
+  const patternMatch = requirements.find(
+    (req) =>
+      !usedRequirementIds.has(req.id) &&
+      (!pattern || patternMatches(req.pattern, pattern))
+  );
+
+  if (patternMatch) return patternMatch;
+
+  return requirementFromComponent(component, missionIntent);
+}
+
+export function selectExercisesForBlueprint(
+  input: BlueprintExerciseSelectionInput
+): BlueprintExerciseSelectionOutput {
+  const usedExerciseIds = new Set(input.excludeExerciseIds ?? []);
+  const usedRequirementIds = new Set<string>();
+  const slots: PrescriptionSlot[] = [];
+  const reasons: string[] = [];
+  const skippedSlots: string[] = [];
+
+  for (const component of input.sessionComponents) {
+    const context = buildSelectionContext(input, usedExerciseIds);
+
+    const requirement = pickRequirementForComponent(
+      component,
+      input.missionIntent,
+      input.movementRequirements,
+      usedRequirementIds
+    );
+
+    usedRequirementIds.add(requirement.id);
+
+    const rankScore = "score" in requirement ? requirement.score : undefined;
+
+    const selection = selectExerciseForRequirement(requirement, context, {
+      category: component.category,
+      requirementRankScore: rankScore,
+    });
+
+    reasons.push(...explainExerciseSelection(selection));
+
+    if (!selection.exercise) {
+      if (!component.optional && !component.filler) {
+        skippedSlots.push(component.kind);
+        reasons.push(`${component.kind} slot skipped — no matching exercise.`);
+      }
+      continue;
+    }
+
+    if (usedExerciseIds.has(selection.exercise.id)) {
+      if (!component.optional && !component.filler) {
+        skippedSlots.push(component.kind);
+        reasons.push(
+          `${component.kind}: ${selection.exercise.name} already in session — slot skipped.`
+        );
+      }
+      continue;
+    }
+
+    usedExerciseIds.add(selection.exercise.id);
+
+    slots.push({
+      exercise: selection.exercise,
+      requirement,
+      selectionReason: selection.reasons.join(" "),
+    });
+  }
+
+  return { slots, reasons, skippedSlots };
+}
+
+/** Build joint stress and difficulty limits from check-in (shared with session builder). */
+export function deriveExerciseSelectionLimits(
+  athlete: Athlete,
+  state: AthleteState,
+  options?: { foundationWeekActive?: boolean }
+): {
+  maxJointStress: ExerciseSearchCriteria["maxJointStress"];
+  maxDifficulty: number | undefined;
+} {
+  const maxJointStress: NonNullable<
+    ExerciseSearchCriteria["maxJointStress"]
+  > = {};
+
+  function applyJointLimit(
+    key: keyof NonNullable<ExerciseSearchCriteria["maxJointStress"]>,
+    severity: number
+  ): void {
+    if (severity >= 7) maxJointStress[key] = "low";
+    else if (severity >= 4) maxJointStress[key] = "moderate";
+  }
+
+  const pain = state.pain;
+  applyJointLimit(
+    "shoulder",
+    Math.max(
+      pain.shoulder.hasPain ? pain.shoulder.severity : 0,
+      pain.upperBack.hasPain ? pain.upperBack.severity : 0
+    )
+  );
+  applyJointLimit("hip", pain.hip.hasPain ? pain.hip.severity : 0);
+  applyJointLimit(
+    "lowerBack",
+    pain.lowerBack.hasPain ? pain.lowerBack.severity : 0
+  );
+  applyJointLimit("knee", pain.knee.hasPain ? pain.knee.severity : 0);
+  applyJointLimit("ankle", pain.ankle.hasPain ? pain.ankle.severity : 0);
+
+  const readiness = calculateReadiness(state);
+  if (readiness.score < 60) {
+    maxJointStress.lowerBack ??= "moderate";
+    maxJointStress.hip ??= "moderate";
+  }
+
+  let maxDifficulty: number | undefined;
+  if (readiness.score < 50) maxDifficulty = 2;
+  else if (readiness.score < 70) maxDifficulty = 3;
+  else maxDifficulty = TRAINING_AGE_DIFFICULTY_CEILING[athlete.trainingAge];
+
+  if (options?.foundationWeekActive) {
+    const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
+    maxDifficulty = Math.min(maxDifficulty ?? 5, treeCap);
+  }
+
+  return { maxJointStress, maxDifficulty };
+}

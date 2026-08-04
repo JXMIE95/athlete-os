@@ -1,9 +1,20 @@
 import type { Athlete } from "../types/athlete";
 import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
+import type { TrainingDebt } from "../types/trainingDebt";
+import { calculateReadiness, type ReadinessReport } from "./readiness";
+import {
+  debtBoostForObjective,
+  highestDebtObjective,
+} from "./trainingDebt";
+import {
+  formatActivePainSummary,
+  getActivePainAreas,
+} from "./painAdaptation";
 
 export type CoachDecision = {
   chosenObjective: TrainingObjective;
+  readiness: ReadinessReport;
   reasons: string[];
 };
 
@@ -11,21 +22,58 @@ type BuildDecisionInput = {
   athlete: Athlete;
   state: AthleteState;
   objectives: TrainingObjective[];
+  trainingDebt?: TrainingDebt[];
 };
+
+function hasPainAtOrAbove(
+  state: AthleteState,
+  area: keyof AthleteState["pain"],
+  severity: number
+): boolean {
+  const pain = state.pain[area];
+  return pain.hasPain && pain.severity >= severity;
+}
+
+function activeObjectives(objectives: TrainingObjective[]): TrainingObjective[] {
+  const pending = objectives.filter((objective) => objective.status === "pending");
+  if (pending.length > 0) return pending;
+
+  const deferred = objectives.filter((objective) => objective.status === "deferred");
+  if (deferred.length > 0) return deferred;
+
+  return objectives.filter((objective) => objective.status !== "dropped");
+}
 
 export function buildDecision({
   athlete,
   state,
   objectives,
+  trainingDebt = [],
 }: BuildDecisionInput): CoachDecision {
-  const pendingObjectives = objectives.filter(
-    (objective) => objective.status === "pending"
-  );
+  const readiness = calculateReadiness(state);
+  const candidates = activeObjectives(objectives);
 
-  const scoredObjectives = pendingObjectives.map((objective) => {
+  const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
+    score += debtBoostForObjective(objective.id, trainingDebt);
 
-    if (state.readiness < 60) {
+    if (athlete.goals[0] === "lose_fat" && objective.id === "zone-2") {
+      score += 20;
+    }
+    if (athlete.goals[0] === "build_muscle" && objective.id === "upper-strength") {
+      score += 15;
+    }
+    if (athlete.goals[0] === "athletic_performance" && objective.id === "power") {
+      score += 15;
+    }
+    if (athlete.goals[0] === "conditioning" && objective.id === "zone-2") {
+      score += 20;
+    }
+    if (athlete.goals[0] === "mobility" && objective.id === "mobility") {
+      score += 25;
+    }
+
+    if (readiness.score < 60) {
       score -= objective.fatigueCost;
     }
 
@@ -34,10 +82,26 @@ export function buildDecision({
     }
 
     if (
-      state.pain.hip >= 5 &&
+      (hasPainAtOrAbove(state, "hip", 5) ||
+        hasPainAtOrAbove(state, "lowerBack", 5)) &&
       objective.name.toLowerCase().includes("lower")
     ) {
       score -= 40;
+    }
+
+    if (
+      (hasPainAtOrAbove(state, "shoulder", 5) ||
+        hasPainAtOrAbove(state, "upperBack", 5)) &&
+      objective.name.toLowerCase().includes("upper")
+    ) {
+      score -= 35;
+    }
+
+    if (
+      hasPainAtOrAbove(state, "knee", 5) &&
+      objective.intent === "develop_power"
+    ) {
+      score -= 30;
     }
 
     return {
@@ -47,13 +111,115 @@ export function buildDecision({
   });
 
   const chosen = scoredObjectives.sort((a, b) => b.score - a.score)[0];
+  const debtLeader = highestDebtObjective(trainingDebt, objectives);
+  const reasons: string[] = [];
+
+  if (
+    debtLeader.objective &&
+    chosen.objective.id === debtLeader.objective.id &&
+    debtLeader.amount > 0
+  ) {
+    reasons.push(
+      `We prioritised ${chosen.objective.name} because training debt is increasing (${debtLeader.amount}).`
+    );
+  } else {
+    reasons.push(`${chosen.objective.name} is the highest-value mission today.`);
+  }
+
+  if (readiness.score < 60) {
+    reasons.push(
+      `Readiness is ${readiness.score}/100 — fatigue cost reduced high-stress options.`
+    );
+  } else {
+    reasons.push(
+      `${athlete.name}'s calculated readiness is ${readiness.score}/100 (${readiness.status}).`
+    );
+  }
+
+  if (state.availableMinutes < 60) {
+    reasons.push(
+      `Only ${state.availableMinutes} minutes available — session density will adapt.`
+    );
+  }
+
+  const activePain = getActivePainAreas(state);
+  if (activePain.length > 0) {
+    const summary = formatActivePainSummary(state).join(", ");
+    const hasModerate = activePain.some((p) => !p.severe);
+    const hasSevere = activePain.some((p) => p.severe);
+
+    if (hasModerate && !hasSevere) {
+      reasons.push(
+        `${summary} reported — training continues with thorough activation and rehab prep for affected areas.`
+      );
+    } else if (hasSevere) {
+      reasons.push(
+        `${summary} reported — session includes targeted activation; high-stress work around painful joints is limited.`
+      );
+    }
+  }
+
+  if (
+    (hasPainAtOrAbove(state, "hip", 5) ||
+      hasPainAtOrAbove(state, "lowerBack", 5)) &&
+    chosen.objective.name.toLowerCase().includes("lower")
+  ) {
+    reasons.push(
+      "Lower-body pain flagged — load and joint stress will be managed carefully."
+    );
+  }
+
+  if (
+    (hasPainAtOrAbove(state, "shoulder", 5) ||
+      hasPainAtOrAbove(state, "upperBack", 5)) &&
+    chosen.objective.name.toLowerCase().includes("upper")
+  ) {
+    reasons.push(
+      "Upper-body pain flagged — pressing volume and shoulder stress may reduce."
+    );
+  }
+
+  if (readiness.limitingFactors.length > 0) {
+    reasons.push(
+      `Main limiting factors: ${readiness.limitingFactors.join(", ")}.`
+    );
+  }
 
   return {
     chosenObjective: chosen.objective,
-    reasons: [
-      `${chosen.objective.name} has the highest current score.`,
-      `${athlete.name}'s readiness is ${state.readiness}/100.`,
-      `${athlete.name} has ${state.availableMinutes} minutes available today.`,
-    ],
+    readiness,
+    reasons,
+  };
+}
+
+export function buildScheduledDecision({
+  athlete,
+  state,
+  objectives,
+  trainingDebt = [],
+  scheduledObjective,
+  scheduleReasons = [],
+}: BuildDecisionInput & {
+  scheduledObjective: TrainingObjective;
+  scheduleReasons?: string[];
+}): CoachDecision {
+  const base = buildDecision({ athlete, state, objectives, trainingDebt });
+
+  const reasons = [
+    `${scheduledObjective.name} is on today's schedule.`,
+    ...scheduleReasons.filter(
+      (reason) => !reason.startsWith("Remaining week plan")
+    ),
+    ...base.reasons.filter(
+      (reason) =>
+        !reason.includes("highest-value mission") &&
+        !reason.startsWith(`${scheduledObjective.name} is the highest`)
+    ),
+  ];
+
+  return {
+    chosenObjective: scheduledObjective,
+    readiness: base.readiness,
+    reasons,
   };
 }

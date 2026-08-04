@@ -1,0 +1,107 @@
+import type { MasterExercise } from "../../../../types/masterExercise";
+
+export const neckIsoLateral: MasterExercise = {
+  "version": 1,
+  "id": "neck-iso-lateral",
+  "slug": "neck-iso-lateral",
+  "name": "Neck Isometric Lateral",
+  "aliases": [],
+  "databaseCategory": "core",
+  "subcategory": "Core",
+  "category": "accessory",
+  "equipment": [
+    "bodyweight"
+  ],
+  "primaryGoal": "tendon_capacity",
+  "movementPattern": "core",
+  "movementIntent": [
+    "develop_capacity"
+  ],
+  "movementComplexity": 2,
+  "skillLevel": 2,
+  "primaryQuality": "robustness",
+  "secondaryQualities": [
+    "stability"
+  ],
+  "transferScore": 55,
+  "programming": {
+    "repRange": "8-20",
+    "setRange": "2-4",
+    "tempo": "slow eccentric",
+    "rpe": "5-7",
+    "rest": "45-90 sec",
+    "frequency": "4-6×/week micro-dose"
+  },
+  "primaryMuscles": [
+    "core"
+  ],
+  "secondaryMuscles": [
+    "back"
+  ],
+  "jointStress": {
+    "lowerBack": "low"
+  },
+  "mobilityRequirements": [],
+  "fatigueCost": 12,
+  "recoveryCost": 6,
+  "difficulty": 2,
+  "blueprints": [
+    "athletic-foundation",
+    "strength",
+    "hypertrophy",
+    "hybrid",
+    "performance",
+    "running",
+    "hyrox",
+    "longevity",
+    "return-to-sport"
+  ],
+  "sports": [
+    "general"
+  ],
+  "missionCompatibility": [
+    "develop_capacity"
+  ],
+  "coachingTier": "standard",
+  "videoUrl": "https://www.youtube.com/watch?v=HSoHeSjvIdY",
+  "setup": [
+    "Set up for Neck Isometric Lateral with stable base"
+  ],
+  "execution": [
+    "Execute Neck Isometric Lateral with control and full intent"
+  ],
+  "coachingCues": [
+    "Hand on side of head",
+    "Resist lateral bend",
+    "Both sides"
+  ],
+  "commonMistakes": [
+    "Rushing reps",
+    "Sacrificing position for load",
+    "Ignoring pain signals"
+  ],
+  "breathing": "Exhale through sticking point; inhale at reset",
+  "contraindications": [
+    "lower_back"
+  ],
+  "painModifiers": [],
+  "loadModifiers": [
+    "Reduce load 10-20% when readiness amber",
+    "Swap regression when pain ≥4"
+  ],
+  "progressions": [
+    "neck-iso-flexion",
+    "neck-iso-extension"
+  ],
+  "regressions": [
+    "chin-tuck"
+  ],
+  "alternatives": [
+    "neck-iso-flexion",
+    "neck-iso-extension"
+  ],
+  "prerequisites": [
+    "Pain-free ROM",
+    "Pattern awareness"
+  ]
+} as MasterExercise;

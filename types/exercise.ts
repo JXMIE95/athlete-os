@@ -1,4 +1,8 @@
 import type { TrainingIntent } from "./intent";
+import type { MovementPattern } from "./movement";
+import type { CoachingTier } from "./masterExercise";
+
+export type { MovementPattern } from "./movement";
 
 export type ExerciseCategory =
   | "warmup"
@@ -7,19 +11,6 @@ export type ExerciseCategory =
   | "strength"
   | "accessory"
   | "conditioning"
-  | "mobility";
-
-export type MovementPattern =
-  | "squat"
-  | "hinge"
-  | "push"
-  | "pull"
-  | "carry"
-  | "rotate"
-  | "locomotion"
-  | "jump"
-  | "throw"
-  | "core"
   | "mobility";
 
 export type Equipment =
@@ -35,6 +26,7 @@ export type Equipment =
   | "box"
   | "bike"
   | "ski_erg"
+  | "pool"
   | "none";
 
 export type JointStress = "low" | "moderate" | "high";
@@ -88,6 +80,9 @@ export type Exercise = {
   secondaryMuscles: MuscleGroup[];
   contraindications: Contraindication[];
   coachingCues: string[];
+  alternatives: string[];
+  progressionOptions: string[];
+  regressionOptions: string[];
 
   jointStress: {
     shoulder?: JointStress;
@@ -97,11 +92,9 @@ export type Exercise = {
     ankle?: JointStress;
   };
 
-  sets?: number;
-  reps?: string;
-  duration?: string;
-  tempo?: string;
-  rest?: string;
-  targetWeight?: number;
-  notes?: string;
+  /** Gold Standard Sprint — engine selection bias */
+  coachingTier?: CoachingTier;
+  transferScore?: number;
+  /** Optional demo video (YouTube embed URL or direct mp4). */
+  videoUrl?: string;
 };

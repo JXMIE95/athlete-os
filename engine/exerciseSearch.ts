@@ -33,6 +33,11 @@ function stressValue(stress?: JointStress): number {
   return 0;
 }
 
+export type ExerciseSearchResult = {
+  exercise?: Exercise;
+  relaxed: string[];
+};
+
 export function findExercises(criteria: ExerciseSearchCriteria): Exercise[] {
   return Object.values(EXERCISES)
     .filter((exercise) => {
@@ -100,4 +105,62 @@ export function findExercises(criteria: ExerciseSearchCriteria): Exercise[] {
       return true;
     })
     .sort((a, b) => a.difficulty - b.difficulty);
+}
+
+export function findExerciseWithFallback(
+  criteria: ExerciseSearchCriteria
+): ExerciseSearchResult {
+  const direct = findExercises(criteria);
+  if (direct.length > 0) {
+    return { exercise: direct[0], relaxed: [] };
+  }
+
+  const relaxed: string[] = [];
+  let current = { ...criteria };
+
+  if (current.intent) {
+    relaxed.push("intent");
+    current = { ...current, intent: undefined };
+    const matches = findExercises(current);
+    if (matches.length > 0) return { exercise: matches[0], relaxed };
+  }
+
+  if (criteria.category) {
+    relaxed.push("category");
+    current = { ...current, category: undefined };
+    const matches = findExercises(current);
+    if (matches.length > 0) return { exercise: matches[0], relaxed };
+  }
+
+  if (criteria.excludeContraindications?.length) {
+    relaxed.push("contraindications");
+    current = { ...current, excludeContraindications: undefined };
+    const matches = findExercises(current);
+    if (matches.length > 0) return { exercise: matches[0], relaxed };
+  }
+
+  if (criteria.maxJointStress) {
+    relaxed.push("joint stress");
+    current = { ...current, maxJointStress: undefined };
+    const matches = findExercises(current);
+    if (matches.length > 0) return { exercise: matches[0], relaxed };
+  }
+
+  if (criteria.maxDifficulty !== undefined) {
+    relaxed.push("difficulty");
+    current = { ...current, maxDifficulty: undefined };
+    const matches = findExercises(current);
+    if (matches.length > 0) return { exercise: matches[0], relaxed };
+  }
+
+  if (criteria.movementPattern) {
+    relaxed.push("movement-only");
+    const matches = findExercises({
+      movementPattern: criteria.movementPattern,
+      availableEquipment: criteria.availableEquipment,
+    });
+    if (matches.length > 0) return { exercise: matches[0], relaxed };
+  }
+
+  return { exercise: undefined, relaxed };
 }

@@ -1,18 +1,29 @@
-import type { TrainingDebt } from "../types/trainingDebt";
-import type { TrainingObjective } from "../types/objectives";
+/**
+ * Backward-compatible training debt shim.
+ * Full debt snapshot API: import `calculateTrainingDebt` from `./trainingDebtEngine`.
+ */
+export {
+  calculateMovementDebt,
+  calculateQualityDebt,
+  calculateObjectiveDebt,
+  rankTrainingDebt,
+  explainTrainingDebt,
+  applyDebtToMissionPriority,
+  applyDebtToMovementPriority,
+  debtBoostForObjective,
+  highestDebtObjective,
+  getUnresolvedDebt,
+  debtFillerPriorities,
+} from "./trainingDebtEngine";
 
+import type { TrainingObjective } from "../types/objectives";
+import type { TrainingDebt } from "../types/trainingDebt";
+import { calculateObjectiveDebt } from "./trainingDebtEngine";
+
+/** Legacy Dashboard / progress helper — objective carry-forward debt list */
 export function calculateTrainingDebt(
-  objectives: TrainingObjective[]
+  objectives: TrainingObjective[],
+  persistedDebt: TrainingDebt[] = []
 ): TrainingDebt[] {
-  return objectives
-    .filter((objective) => objective.status !== "completed")
-    .map((objective) => ({
-      id: `debt-${objective.id}`,
-      objectiveId: objective.id,
-      amount: objective.priority,
-      priority: objective.priority,
-      createdWeek: 1,
-      reason: "carried_forward",
-      resolved: false,
-    }));
+  return calculateObjectiveDebt(objectives, persistedDebt);
 }

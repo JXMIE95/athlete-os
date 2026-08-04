@@ -1,0 +1,30 @@
+import type { TrainingSession } from "./session";
+import type { SessionSetLogs } from "./setLog";
+
+export type SessionResultSummary = {
+  totalSets: number;
+  completedSets: number;
+  missedSets: number;
+  completionRate: number;
+  averageRPE?: number;
+};
+
+export type CompletedSessionResult = {
+  id: string;
+  completedAt: string;
+  session: TrainingSession;
+  objectiveId: string;
+  objectiveName: string;
+  setLogs: SessionSetLogs;
+  summary: SessionResultSummary;
+};
+
+export type ExercisePerformanceRecord = {
+  exerciseId: string;
+  lastWeight?: number;
+  lastReps?: number;
+  lastTargetRPE?: number;
+  lastRPE?: number;
+  lastCompletedAt: string;
+  sessionCount: number;
+};

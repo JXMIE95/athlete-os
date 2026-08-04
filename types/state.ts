@@ -1,11 +1,16 @@
-import type { Equipment } from "./exercise";
-
 export type PainArea =
   | "shoulder"
   | "hip"
+  | "upperBack"
   | "lowerBack"
+  | "neck"
   | "knee"
   | "ankle";
+
+export type PainStatus = {
+  hasPain: boolean;
+  severity: number; // 0-10, only meaningful when hasPain is true
+};
 
 export type AthleteState = {
   sleepHours: number;
@@ -13,9 +18,7 @@ export type AthleteState = {
   motivation: number; // 1-10
   stress: number; // 1-10
   soreness: number; // 1-10
-  readiness: number; // 1-100
   availableMinutes: number;
-  equipment: Equipment[];
 
-  pain: Record<PainArea, number>; // 0-10
+  pain: Record<PainArea, PainStatus>;
 };

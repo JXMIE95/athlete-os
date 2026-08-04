@@ -1,149 +1,559 @@
 import type { Athlete } from "../types/athlete";
+import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
+import type { AthleteLearningProfile } from "../types/learning";
 import type { TrainingSession } from "../types/session";
 import type { AthleteState } from "../types/state";
 import type { TrainingObjective } from "../types/objectives";
-import type { SessionComponent } from "../types/sessionBlueprint";
-import type { Contraindication, JointStress } from "../types/exercise";
+import type { ExercisePerformanceRecord, CompletedSessionResult } from "../types/sessionResult";
+import type { SessionExercise } from "../types/sessionExercise";
+import type { MissedSessionRecord, TrainingDebt } from "../types/trainingDebt";
 import { getBlueprintForMission } from "../data/sessionBlueprints";
-import { findExercises, type ExerciseSearchCriteria } from "./exerciseSearch";
+import { resolveSessionBlueprint } from "./goalSessionBlueprint";
+import {
+  buildExerciseDeprioritizeSet,
+  resolveExerciseMemoryPolicy,
+} from "./recentExercises";
+import type { SessionBuildContext } from "../types/blockSession";
+import type { MovementPriorityRank } from "../types/movement";
+import { canonicalPattern } from "../types/movement";
+import type { WeekPatternStress } from "./weekMissionOrdering";
+import { findExercises } from "./exerciseSearch";
+import { calculateReadiness } from "./readiness";
+import { prescribeSession } from "./prescriptionEngine";
+import { buildPainActivationBlock } from "./painAdaptation";
+import { selectBlueprint, buildBlueprintDecisionInput } from "./blueprintEngine";
+import { getRankedRequirementsForAthlete } from "./movementEngine";
+import {
+  deriveExerciseSelectionLimits,
+  selectExercisesForBlueprint,
+  selectExerciseForRequirement,
+} from "./exerciseSelector";
+import type { TrainingIntent } from "../types/intent";
+import type { BlueprintId, MovementRequirement } from "../types/movement";
+import type { PrescriptionSlot } from "../types/prescription";
+import {
+  estimateSessionMinutes,
+  fillSessionToTimeBudget,
+} from "./sessionDensity";
+import {
+  calculateTrainingDebt,
+  explainTrainingDebt,
+  applyDebtToMovementPriority,
+  applyDebtToMissionPriority,
+  debtFillerPriorities,
+} from "./trainingDebtEngine";
+import type { SessionComponent } from "../types/sessionBlueprint";
+import {
+  buildFoundationWeekSession,
+  shouldUseFoundationWeek,
+} from "./foundationWeekSession";
+import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
+import { enrichSessionExercises } from "./sessionCoaching";
+import { assembleSessionExercises } from "./sessionAssembly";
 
 type BuildSessionInput = {
   athlete: Athlete;
   state: AthleteState;
   mission: TrainingObjective;
+  exercisePerformance?: Record<string, ExercisePerformanceRecord>;
+  objectives?: TrainingObjective[];
+  sessionHistory?: CompletedSessionResult[];
+  missedSessions?: MissedSessionRecord[];
+  persistedDebt?: TrainingDebt[];
+  onboarding?: AthleteOnboardingSnapshot;
+  excludeExerciseIds?: Set<string>;
+  buildContext?: SessionBuildContext;
+  patternStress?: WeekPatternStress;
+  learningProfile?: AthleteLearningProfile;
 };
+
+function applyPatternStressToMovementPriorities(
+  priorities: MovementPriorityRank[],
+  stress: WeekPatternStress
+): MovementPriorityRank[] {
+  if (Object.keys(stress).length === 0) return priorities;
+
+  return priorities
+    .map((requirement) => {
+      const pattern = canonicalPattern(requirement.pattern);
+      const load = stress[pattern] ?? 0;
+      if (load <= 0) return requirement;
+      const multiplier = Math.max(0.35, 1 - load * 0.12);
+      return { ...requirement, score: requirement.score * multiplier };
+    })
+    .sort((a, b) => b.score - a.score);
+}
 
 export type BuiltSession = {
   session: TrainingSession;
   reasons: string[];
 };
 
-function painToContraindication(
-  pain: AthleteState["pain"]
-): Contraindication[] {
-  const areas: Contraindication[] = [];
-
-  if (pain.shoulder >= 5) areas.push("shoulder");
-  if (pain.hip >= 5) areas.push("hip");
-  if (pain.lowerBack >= 5) areas.push("lower_back");
-  if (pain.knee >= 5) areas.push("knee");
-  if (pain.ankle >= 5) areas.push("ankle");
-
-  return areas;
-}
-
-function deriveMaxJointStress(
-  state: AthleteState
-): ExerciseSearchCriteria["maxJointStress"] {
-  const maxJointStress: ExerciseSearchCriteria["maxJointStress"] = {};
-
-  const jointMap: Array<{
-    key: keyof NonNullable<ExerciseSearchCriteria["maxJointStress"]>;
-    painKey: keyof AthleteState["pain"];
-  }> = [
-    { key: "shoulder", painKey: "shoulder" },
-    { key: "hip", painKey: "hip" },
-    { key: "lowerBack", painKey: "lowerBack" },
-    { key: "knee", painKey: "knee" },
-    { key: "ankle", painKey: "ankle" },
+function buildEmergencySession({
+  athlete,
+  state,
+  readiness,
+  mission,
+  blueprintId,
+  missionIntent,
+  exercisePerformance,
+  limits,
+}: {
+  athlete: Athlete;
+  state: AthleteState;
+  readiness: ReturnType<typeof calculateReadiness>;
+  mission: TrainingObjective;
+  blueprintId: BlueprintId;
+  missionIntent: TrainingIntent;
+  exercisePerformance: Record<string, ExercisePerformanceRecord>;
+  limits: ReturnType<typeof deriveExerciseSelectionLimits>;
+}): SessionExercise[] {
+  const fallbackRequirements: MovementRequirement[] = [
+    {
+      id: "fallback-push",
+      pattern: "push",
+      qualities: ["strength"],
+      intent: missionIntent,
+      priority: "required",
+      rationale: "Emergency push fallback",
+    },
+    {
+      id: "fallback-pull",
+      pattern: "pull",
+      qualities: ["strength"],
+      intent: missionIntent,
+      priority: "required",
+      rationale: "Emergency pull fallback",
+    },
+    {
+      id: "fallback-mobility",
+      pattern: "mobility",
+      qualities: ["mobility"],
+      intent: "improve_mobility",
+      priority: "required",
+      rationale: "Emergency mobility fallback",
+    },
   ];
 
-  for (const { key, painKey } of jointMap) {
-    const painLevel = state.pain[painKey];
+  const usedIds = new Set<string>();
+  const slots: PrescriptionSlot[] = [];
 
-    if (painLevel >= 7) {
-      maxJointStress[key] = "low";
-    } else if (painLevel >= 4) {
-      maxJointStress[key] = "moderate";
+  for (const requirement of fallbackRequirements) {
+    const selection = selectExerciseForRequirement(requirement, {
+      athlete,
+      state,
+      readiness,
+      blueprintId,
+      missionIntent,
+      maxJointStress: limits.maxJointStress,
+      maxDifficulty: limits.maxDifficulty,
+      excludeExerciseIds: usedIds,
+    });
+
+    if (!selection.exercise) {
+      const legacy = findExercises({
+        movementPattern: requirement.pattern,
+        availableEquipment: athlete.equipmentAccess,
+      })[0];
+      if (!legacy || usedIds.has(legacy.id)) continue;
+
+      usedIds.add(legacy.id);
+      slots.push({
+        exercise: legacy,
+        requirement,
+        selectionReason: "Emergency legacy exercise fallback.",
+      });
+      continue;
     }
+
+    usedIds.add(selection.exercise.id);
+    slots.push({
+      exercise: selection.exercise,
+      requirement,
+      selectionReason: selection.reasons.join(" "),
+    });
   }
 
-  if (state.readiness < 60) {
-    maxJointStress.lowerBack ??= "moderate";
-    maxJointStress.hip ??= "moderate";
-  }
+  if (slots.length === 0) return [];
 
-  return maxJointStress;
+  return prescribeSession({
+    blueprintId,
+    athlete,
+    state,
+    readiness,
+    mission,
+    slots,
+    exercisePerformance,
+  }).exercises;
 }
 
-function deriveMaxDifficulty(state: AthleteState): number | undefined {
-  if (state.readiness < 50) return 2;
-  if (state.readiness < 70) return 3;
-  return undefined;
-}
-
-function componentToSearchCriteria(
-  component: SessionComponent,
-  missionIntent: ExerciseSearchCriteria["intent"],
-  state: AthleteState,
-  athlete: Athlete
-): ExerciseSearchCriteria {
-  const injuryContraindications = athlete.injuries
-    .filter((injury) => injury.severity >= 6)
-    .map((injury) => injury.area as Contraindication);
-
-  return {
-    intent: missionIntent,
-    movementPattern: component.movementPattern,
-    category: component.category,
-    availableEquipment: state.equipment,
-    maxJointStress: deriveMaxJointStress(state),
-    maxDifficulty: deriveMaxDifficulty(state),
-    excludeContraindications: [
-      ...painToContraindication(state.pain),
-      ...injuryContraindications,
-    ],
-  };
+function sortComponentsByDebtPriority(
+  components: SessionComponent[],
+  priorityKinds: SessionComponent["kind"][]
+): SessionComponent[] {
+  const order = new Map(priorityKinds.map((kind, index) => [kind, index]));
+  return [...components].sort((a, b) => {
+    const aRank = order.get(a.kind) ?? 99;
+    const bRank = order.get(b.kind) ?? 99;
+    return aRank - bRank;
+  });
 }
 
 export function buildSession({
   athlete,
   state,
   mission,
+  exercisePerformance = {},
+  objectives = [],
+  sessionHistory = [],
+  missedSessions = [],
+  persistedDebt = [],
+  onboarding,
+  excludeExerciseIds: extraExcludeIds,
+  buildContext,
+  patternStress = {},
+  learningProfile,
 }: BuildSessionInput): BuiltSession {
-  const blueprint = getBlueprintForMission(mission.id);
+  const baseBlueprint = getBlueprintForMission(mission.id);
+  const resolvedBlueprint = resolveSessionBlueprint(
+    athlete,
+    mission,
+    baseBlueprint,
+    buildContext
+  );
+  const sessionBlueprint = resolvedBlueprint.blueprint;
+  const readiness = calculateReadiness(state);
+  const blueprintAssignment = selectBlueprint(
+    buildBlueprintDecisionInput(athlete, state)
+  );
+
+  const foundationBlueprintId =
+    onboarding?.blueprintId ?? blueprintAssignment.blueprintId;
+
+  if (onboarding && shouldUseFoundationWeek(onboarding, sessionHistory.length)) {
+    const foundationSession = buildFoundationWeekSession({
+      athlete,
+      state,
+      mission,
+      onboarding,
+      sessionsCompleted: sessionHistory.length,
+      blueprintId: foundationBlueprintId,
+      exercisePerformance,
+    });
+
+    if (foundationSession) {
+      return {
+        session: foundationSession.session,
+        reasons: [
+          ...foundationSession.reasons,
+          "Foundation Week path — gold-standard starter exercises pinned.",
+        ],
+      };
+    }
+  }
+
+  const baseMovementPriorities = getRankedRequirementsForAthlete(athlete, state, {
+    missionIntent: sessionBlueprint.mission,
+    blueprintId: blueprintAssignment.blueprintId,
+  });
+
+  const debtSnapshot = calculateTrainingDebt({
+    athlete,
+    state,
+    readiness,
+    blueprintId: blueprintAssignment.blueprintId,
+    objectives: objectives.length > 0 ? objectives : [mission],
+    movementRequirements: baseMovementPriorities,
+    currentMissionId: mission.id,
+    history: {
+      completedSessions: sessionHistory,
+      missedSessions,
+      persistedDebt,
+    },
+  });
+
+  const movementPriorities = applyPatternStressToMovementPriorities(
+    applyDebtToMovementPriority(baseMovementPriorities, debtSnapshot, {
+      readiness,
+      state,
+    }),
+    patternStress
+  );
+
+  const missionDebt = applyDebtToMissionPriority(debtSnapshot, {
+    missionId: mission.id,
+    missionIntent: mission.intent,
+    readiness,
+    state,
+  });
+
+  const limits = deriveExerciseSelectionLimits(athlete, state, {
+    foundationWeekActive: onboarding?.foundationWeekActive ?? false,
+  });
+
   const reasons: string[] = [
     `Mission selected: ${mission.name}.`,
-    `Blueprint applied: ${blueprint.name}.`,
+    `Blueprint applied: ${sessionBlueprint.name}.`,
+    `Training strategy: ${blueprintAssignment.blueprintId} (${Math.round(blueprintAssignment.confidence * 100)}% confidence).`,
+    `Readiness calculated at ${readiness.score}/100 (${readiness.status}).`,
+    ...blueprintAssignment.reasons,
+    ...explainTrainingDebt(debtSnapshot),
+    ...missionDebt.reasons,
   ];
 
-  const exercises = blueprint.components
-    .map((component) => {
-      const criteria = componentToSearchCriteria(
-        component,
-        blueprint.mission,
-        state,
-        athlete
-      );
+  if (blueprintAssignment.downgradedFrom) {
+    reasons.push(
+      `Strategy temporarily downgraded from ${blueprintAssignment.downgradedFrom}.`
+    );
+  }
 
-      const match = findExercises(criteria)[0];
+  if (blueprintAssignment.warnings.length > 0) {
+    reasons.push(...blueprintAssignment.warnings);
+  }
 
-      if (!match && !component.optional) {
-        reasons.push(
-          `No match found for ${component.kind}; component skipped.`
-        );
+  if (movementPriorities.length > 0) {
+    const topPatterns = movementPriorities
+      .slice(0, 4)
+      .map((r) => r.pattern)
+      .join(", ");
+    reasons.push(`Movement priorities today: ${topPatterns}.`);
+  }
+
+  if (onboarding?.foundationWeekActive) {
+    const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
+    for (const requirement of movementPriorities) {
+      if (
+        requirement.maxProgressionLevel === undefined ||
+        requirement.maxProgressionLevel > treeCap
+      ) {
+        requirement.maxProgressionLevel = treeCap;
       }
+    }
+    reasons.push(
+      `Foundation Week progression cap applied — tree level ≤ ${treeCap}.`
+    );
+  }
 
-      return match;
-    })
-    .filter(Boolean);
+  const activation = buildPainActivationBlock({ state, athlete });
+  reasons.push(...activation.reasons);
+
+  const coreComponents = sessionBlueprint.components.filter((c) => !c.filler);
+  let fillerComponents = sessionBlueprint.components.filter((c) => c.filler);
+
+  const fillerPriority = debtFillerPriorities(debtSnapshot, readiness);
+  if (fillerPriority.length > 0) {
+    fillerComponents = sortComponentsByDebtPriority(fillerComponents, fillerPriority);
+    reasons.push(
+      `Filler priority adjusted for training debt: ${fillerPriority.join(", ")}.`
+    );
+  }
+
+  const memoryPolicy = resolveExerciseMemoryPolicy(
+    buildContext?.blockContext?.weekInBlock ?? 1
+  );
+  const adaptation = buildContext?.adaptation;
+  const deprioritizeExerciseIds = buildExerciseDeprioritizeSet(sessionHistory, {
+    sameWeekOnly: memoryPolicy.sameWeekOnly,
+    withinDays: memoryPolicy.withinDays,
+    maxSessions: adaptation?.backToBack ? 2 : memoryPolicy.maxSessions,
+    extraIds: new Set([
+      ...(extraExcludeIds ?? []),
+      ...(adaptation?.deprioritizeExerciseIds ?? []),
+    ]),
+  });
+
+  for (const id of adaptation?.excludeExerciseIds ?? []) {
+    deprioritizeExerciseIds.add(id);
+  }
+
+  const excludeExerciseIds = new Set([
+    ...(extraExcludeIds ?? []),
+    ...(adaptation?.excludeExerciseIds ?? []),
+  ]);
+
+  if (Object.keys(patternStress).length > 0) {
+    const stressed = Object.entries(patternStress)
+      .filter(([, load]) => (load ?? 0) > 0)
+      .map(([pattern]) => pattern)
+      .slice(0, 3)
+      .join(", ");
+    reasons.push(`Fatigue-aware rotation — deprioritising patterns already loaded: ${stressed}.`);
+  }
+
+  if (deprioritizeExerciseIds.size > 0) {
+    reasons.push(
+      `Exercise variety: ${deprioritizeExerciseIds.size} movement(s) deprioritised from earlier this week.`
+    );
+  }
+
+  if (adaptation?.backToBack) {
+    reasons.push(
+      adaptation.trimVolume
+        ? "Back-to-back training — yesterday's exercises rotated out and volume trimmed."
+        : "Back-to-back training — yesterday's main exercises rotated out."
+    );
+  }
+
+  const selectionBase = {
+    athlete,
+    state,
+    readiness,
+    mission,
+    blueprintId: blueprintAssignment.blueprintId,
+    missionIntent: sessionBlueprint.mission,
+    movementRequirements: movementPriorities,
+    exercisePerformance,
+    maxJointStress: limits.maxJointStress,
+    maxDifficulty: limits.maxDifficulty,
+    deprioritizeExerciseIds,
+    excludeExerciseIds,
+    learningProfile,
+  };
+
+  const coreSelection = selectExercisesForBlueprint({
+    ...selectionBase,
+    sessionComponents: coreComponents,
+  });
+  reasons.push(...coreSelection.reasons);
+
+  const corePrescription = prescribeSession({
+    blueprintId: blueprintAssignment.blueprintId,
+    athlete,
+    state,
+    readiness,
+    mission,
+    slots: coreSelection.slots,
+    exercisePerformance,
+    competitionPhase: buildContext?.competition?.phase,
+    backToBackVolumeTrim: adaptation?.trimVolume,
+  });
+  reasons.push(...corePrescription.prescriptionReasons);
+
+  let exercises = corePrescription.exercises;
+
+  if (exercises.length === 0) {
+    reasons.push(
+      "Movement requirements produced no exercises — applying emergency push/pull/mobility fallback."
+    );
+    exercises = buildEmergencySession({
+      athlete,
+      state,
+      readiness,
+      mission,
+      blueprintId: blueprintAssignment.blueprintId,
+      missionIntent: sessionBlueprint.mission,
+      exercisePerformance,
+      limits,
+    });
+  }
+
+  const targetMinutes = Math.round(state.availableMinutes * 0.85);
+  let estimated = estimateSessionMinutes(exercises);
+
+  if (
+    estimated < targetMinutes &&
+    readiness.status !== "red" &&
+    state.availableMinutes >= 45
+  ) {
+    const fillerSelection = selectExercisesForBlueprint({
+      ...selectionBase,
+      sessionComponents: fillerComponents,
+    });
+    reasons.push(...fillerSelection.reasons);
+
+    const usedIds = new Set(exercises.map((e) => e.exercise.id));
+    const fillerSlots = fillerSelection.slots.filter(
+      (slot) => !usedIds.has(slot.exercise.id)
+    );
+
+    if (fillerSlots.length > 0) {
+      const fillerPrescription = prescribeSession({
+        blueprintId: blueprintAssignment.blueprintId,
+        athlete,
+        state,
+        readiness,
+        mission,
+        slots: fillerSlots,
+        exercisePerformance,
+        competitionPhase: buildContext?.competition?.phase,
+        backToBackVolumeTrim: adaptation?.trimVolume,
+      });
+      reasons.push(...fillerPrescription.prescriptionReasons);
+
+      for (const entry of fillerPrescription.exercises) {
+        if (estimated >= targetMinutes) break;
+        if (usedIds.has(entry.exercise.id)) continue;
+        exercises.push(entry);
+        usedIds.add(entry.exercise.id);
+        estimated += entry.prescription.estimatedMinutes ?? 5;
+      }
+    }
+  }
+
+  const density = fillSessionToTimeBudget({
+    exercises,
+    state,
+    athlete,
+    missionIntent: sessionBlueprint.mission,
+    readiness,
+    exercisePerformance,
+    maxJointStress: limits.maxJointStress,
+    maxDifficulty: limits.maxDifficulty,
+  });
+  exercises = density.exercises;
+  reasons.push(...density.reasons);
+
+  if (resolvedBlueprint.archetypeNote) {
+    reasons.push(resolvedBlueprint.archetypeNote);
+  }
+  if (resolvedBlueprint.phaseNote) {
+    reasons.push(resolvedBlueprint.phaseNote);
+  }
+
+  const assembled = assembleSessionExercises({
+    exercises,
+    athlete,
+    state,
+    readiness,
+    mission,
+    painActivation: activation.exercises,
+    buildContext,
+    blueprintMeta: {
+      archetypeNote: resolvedBlueprint.archetypeNote,
+      phaseNote: resolvedBlueprint.phaseNote,
+    },
+  });
+  exercises = enrichSessionExercises(assembled.exercises);
+  reasons.push(...assembled.reasons);
+
+  const sessionMinutes = Math.min(
+    state.availableMinutes,
+    estimateSessionMinutes(exercises)
+  );
 
   reasons.push(
     `Session built for ${state.availableMinutes} available minutes.`,
-    `${exercises.length} exercises selected from blueprint components.`,
-    `Joint stress and contraindications filtered from today's state.`
+    `${exercises.length} prescriptions selected from movement requirements (~${sessionMinutes} min of work).`,
+    `Pipeline: blueprint → movement → exercise selection → prescription → prep assembly.`,
+    `Training debt applied — safety and readiness override debt boosts.`
   );
+
+  const weekNum = buildContext?.blockContext?.weekInBlock ?? 1;
+  const dayNum = buildContext?.blockContext?.dayOfWeek ?? 1;
 
   return {
     session: {
-      id: `generated-${mission.id}`,
-      week: 1,
-      day: 1,
-      title: `${athlete.name}'s ${mission.name}`,
-      mission: "Build force, move well, and develop tendon capacity.",
-      duration: Math.min(state.availableMinutes, 75),
-      focus: [mission.name, "adaptive", "coach-built"],
+      id: `generated-${mission.id}-w${weekNum}-d${dayNum}`,
+      week: weekNum,
+      day: dayNum,
+      title: `${athlete.name}'s ${sessionBlueprint.name}`,
+      mission: `Today we are focusing on ${mission.name}.`,
+      duration: sessionMinutes,
+      focus: [mission.name, sessionBlueprint.name, "coach-built"],
       exercises,
+      sessionIntro: assembled.sessionIntro,
+      prepFocus: assembled.prepFocus,
+      sessionNarrative: assembled.sessionNarrative,
     },
     reasons,
   };
