@@ -1,8 +1,9 @@
 import { createBrowserClient } from "@supabase/ssr";
+import { requireSupabaseEnv } from "./env";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+export { isSupabaseConfigured } from "./env";
 
 export function createClient() {
-  return createBrowserClient(supabaseUrl!, supabaseKey!);
+  const { supabaseUrl, supabaseKey } = requireSupabaseEnv();
+  return createBrowserClient(supabaseUrl, supabaseKey);
 }
