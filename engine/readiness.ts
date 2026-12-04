@@ -62,6 +62,24 @@ export function calculateReadiness(state: AthleteState): ReadinessReport {
     }
   }
 
+  // Observed recovery inputs use the existing check-in engine penalty rules.
+  if (state.sleepQuality !== undefined && state.sleepQuality < 5) {
+    score -= (5 - state.sleepQuality) * 6;
+    limitingFactors.push("Poor sleep quality");
+  }
+  if (state.illnessSeverity !== undefined && state.illnessSeverity > 0) {
+    score -= 20 + state.illnessSeverity * 4;
+    limitingFactors.push("Illness reported");
+  }
+  if (state.hydration !== undefined && state.hydration < 5) {
+    score -= (5 - state.hydration) * 3;
+    limitingFactors.push("Low hydration");
+  }
+  if (state.workloadToday !== undefined && state.workloadToday >= 8) {
+    score -= 10;
+    limitingFactors.push("High non-training workload today");
+  }
+
   const finalScore = Math.round(clamp(score, 0, 100));
 
   return {
