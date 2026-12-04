@@ -679,12 +679,20 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   const fallbackWeight =
     baseline && loadPercent ? prescribeWeight(baseline, loadPercent) : undefined;
 
-  const weightDecision = workingWeightFromHistory({
+  let weightDecision = workingWeightFromHistory({
     lastWeight: input.performance?.lastWeight,
     lastTargetRPE: input.performance?.lastTargetRPE,
     lastRPE: input.performance?.lastRPE,
     fallbackWeight,
   });
+
+  // RULE: PR-001, PR-006, PR-008 — readiness and pain override load progression.
+  const previousWeight = input.performance?.lastWeight;
+  if (previousWeight !== undefined && weightDecision.weight !== undefined &&
+      weightDecision.weight > previousWeight &&
+      (d.readinessTier !== "green" || d.painSeverity >= 4)) {
+    weightDecision = { ...weightDecision, weight: previousWeight, reason: "Load held — recovery or pain takes priority over progression." };
+  }
 
   if (weightDecision.weight !== undefined) {
     prescription.targetWeight = weightDecision.weight;
