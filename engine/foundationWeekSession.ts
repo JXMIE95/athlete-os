@@ -83,6 +83,7 @@ export type FoundationWeekSessionInput = {
   mission: TrainingObjective;
   onboarding: AthleteOnboardingSnapshot;
   sessionsCompleted: number;
+  readinessOverride?: ReturnType<typeof calculateReadiness>;
   blueprintId: BlueprintId;
   exercisePerformance?: Record<string, ExercisePerformanceRecord>;
 };
@@ -118,13 +119,13 @@ export function buildFoundationWeekSession(
 
   if (daySlots.length === 0) return null;
 
-  const readiness = calculateReadiness(state);
+  const readiness = input.readinessOverride ?? calculateReadiness(state);
   const reasons: string[] = [
     `Foundation Week active — Day ${foundationDay} of ${onboarding.starterProgram.totalSessions}.`,
     onboarding.starterProgram.title,
   ];
 
-  const limits = deriveExerciseSelectionLimits(athlete, state, { foundationWeekActive: true });
+  const limits = deriveExerciseSelectionLimits(athlete, state, { foundationWeekActive: true, readinessOverride: readiness });
   const safeIds = new Set(findExercises({
     ...limits,
     excludeContraindications: [...painContraindications(state), ...athlete.injuries.filter(i => i.severity >= 6).map(i => i.area as Contraindication)],
