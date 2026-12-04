@@ -17,10 +17,9 @@ import type { SessionBuildContext } from "../types/blockSession";
 import type { MovementPriorityRank } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { WeekPatternStress } from "./weekMissionOrdering";
-import { findExercises } from "./exerciseSearch";
 import { calculateReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
-import { buildPainActivationBlock } from "./painAdaptation";
+import { buildPainActivationBlock, painContraindications } from "./painAdaptation";
 import { selectBlueprint, buildBlueprintDecisionInput } from "./blueprintEngine";
 import { getRankedRequirementsForAthlete } from "./movementEngine";
 import {
@@ -148,23 +147,10 @@ function buildEmergencySession({
       maxJointStress: limits.maxJointStress,
       maxDifficulty: limits.maxDifficulty,
       excludeExerciseIds: usedIds,
+      excludeContraindications: [...painContraindications(state), ...athlete.injuries.map(injury => injury.area as import("../types/exercise").Contraindication)],
     });
 
-    if (!selection.exercise) {
-      const legacy = findExercises({
-        movementPattern: requirement.pattern,
-        availableEquipment: athlete.equipmentAccess,
-      })[0];
-      if (!legacy || usedIds.has(legacy.id)) continue;
-
-      usedIds.add(legacy.id);
-      slots.push({
-        exercise: legacy,
-        requirement,
-        selectionReason: "Emergency legacy exercise fallback.",
-      });
-      continue;
-    }
+    if (!selection.exercise) continue;
 
     usedIds.add(selection.exercise.id);
     slots.push({
