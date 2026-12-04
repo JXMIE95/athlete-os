@@ -23,6 +23,7 @@ type BuildDecisionInput = {
   state: AthleteState;
   objectives: TrainingObjective[];
   trainingDebt?: TrainingDebt[];
+  readinessOverride?: ReadinessReport;
 };
 
 function hasPainAtOrAbove(
@@ -49,8 +50,9 @@ export function buildDecision({
   state,
   objectives,
   trainingDebt = [],
+  readinessOverride,
 }: BuildDecisionInput): CoachDecision {
-  const readiness = calculateReadiness(state);
+  const readiness = readinessOverride ?? calculateReadiness(state);
   const candidates = activeObjectives(objectives);
   if (candidates.length === 0) {
     return {
@@ -208,13 +210,14 @@ export function buildScheduledDecision({
   state,
   objectives,
   trainingDebt = [],
+  readinessOverride,
   scheduledObjective,
   scheduleReasons = [],
 }: BuildDecisionInput & {
   scheduledObjective: TrainingObjective;
   scheduleReasons?: string[];
 }): CoachDecision {
-  const base = buildDecision({ athlete, state, objectives, trainingDebt });
+  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride });
 
   if (scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
       (base.readiness.status === "red" && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
