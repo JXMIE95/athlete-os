@@ -2,6 +2,9 @@ import type { Athlete } from "../types/athlete";
 import type { Equipment, Exercise, JointStress } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
 import type { AthleteState } from "../types/state";
+import { painContraindications } from "./painAdaptation";
+import { deriveExerciseSelectionLimits } from "./exerciseSelector";
+import { calculateReadiness } from "./readiness";
 import { EXERCISES } from "../data/exerciseLibrary";
 import { findExercises, type ExerciseSearchCriteria } from "./exerciseSearch";
 
@@ -70,6 +73,15 @@ function deriveStricterJointStress(
   return maxJointStress;
 }
 
+function alternativeAllowed(exercise: Exercise, state: AthleteState): boolean {
+  const pattern = exercise.movementPattern;
+  if (calculateReadiness(state).status === "red" &&
+      (exercise.category === "power" || pattern === "jump" || pattern === "sprint")) return false;
+  if ((pattern === "jump" || pattern === "sprint") &&
+      (painSeverity(state, "knee") >= 4 || painSeverity(state, "ankle") >= 4)) return false;
+  return !(pattern === "throw" && painSeverity(state, "shoulder") >= 4);
+}
+
 export function getAlternativeEquipmentOptions(exercise: Exercise): Equipment[] {
   const options = new Set<Equipment>(["bodyweight"]);
 
@@ -103,15 +115,16 @@ export function findAlternative({
     maxJointStress: hasActivePain(state)
       ? deriveStricterJointStress(state, currentExercise)
       : undefined,
-    excludeContraindications: athlete.injuries
+    maxDifficulty: deriveExerciseSelectionLimits(athlete, state).maxDifficulty,
+    excludeContraindications: [...painContraindications(state), ...athlete.injuries
       .filter((injury) => injury.severity >= 6)
       .map((injury) =>
         injury.area === "lower_back" ? "lower_back" : injury.area
-      ) as ExerciseSearchCriteria["excludeContraindications"],
+      )] as ExerciseSearchCriteria["excludeContraindications"],
   };
 
   const candidates = findExercises(criteria).filter(
-    (exercise) => !exclude.has(exercise.id)
+    (exercise) => !exclude.has(exercise.id) && alternativeAllowed(exercise, state)
   );
 
   if (hasActivePain(state)) {
@@ -149,12 +162,13 @@ export function findAlternativeOptions({
     maxJointStress: hasActivePain(state)
       ? deriveStricterJointStress(state, currentExercise)
       : undefined,
-    excludeContraindications: athlete.injuries
+    maxDifficulty: deriveExerciseSelectionLimits(athlete, state).maxDifficulty,
+    excludeContraindications: [...painContraindications(state), ...athlete.injuries
       .filter((injury) => injury.severity >= 6)
       .map((injury) =>
         injury.area === "lower_back" ? "lower_back" : injury.area
-      ) as ExerciseSearchCriteria["excludeContraindications"],
+      )] as ExerciseSearchCriteria["excludeContraindications"],
   };
 
-  return findExercises(criteria).filter((exercise) => !exclude.has(exercise.id));
+  return findExercises(criteria).filter((exercise) => !exclude.has(exercise.id) && alternativeAllowed(exercise, state));
 }
