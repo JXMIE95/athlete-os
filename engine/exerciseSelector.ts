@@ -601,7 +601,7 @@ export function selectExercisesForBlueprint(
 export function deriveExerciseSelectionLimits(
   athlete: Athlete,
   state: AthleteState,
-  options?: { foundationWeekActive?: boolean }
+  options?: { foundationWeekActive?: boolean; readinessOverride?: ReadinessReport }
 ): {
   maxJointStress: ExerciseSearchCriteria["maxJointStress"];
   maxDifficulty: number | undefined;
@@ -634,7 +634,7 @@ export function deriveExerciseSelectionLimits(
   applyJointLimit("knee", pain.knee.hasPain ? pain.knee.severity : 0);
   applyJointLimit("ankle", pain.ankle.hasPain ? pain.ankle.severity : 0);
 
-  const readiness = calculateReadiness(state);
+  const readiness = options?.readinessOverride ?? calculateReadiness(state);
   if (readiness.score < 60) {
     maxJointStress.lowerBack ??= "moderate";
     maxJointStress.hip ??= "moderate";
