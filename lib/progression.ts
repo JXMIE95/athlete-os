@@ -15,11 +15,11 @@ export function adjustWeightFromRPE(
   actualRPE: number
 ): number {
   if (actualRPE <= targetRPE - 1) {
-    return roundToNearest2_5(currentWeight + 2.5);
+    return roundToNearest2_5(currentWeight + (actualRPE <= targetRPE - 2 ? 5 : 2.5));
   }
 
   if (actualRPE >= targetRPE + 1) {
-    return roundToNearest2_5(Math.max(0, currentWeight - 2.5));
+    return roundToNearest2_5(Math.max(0, currentWeight - (actualRPE >= targetRPE + 2 ? 5 : 2.5)));
   }
 
   return roundToNearest2_5(currentWeight);
