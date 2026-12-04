@@ -140,6 +140,17 @@ export function CheckInForm({
           unit="h"
           onChange={(sleepHours) => setForm((prev) => ({ ...prev, sleepHours }))}
         />
+        <details className="space-y-3">
+          <summary className="text-sm text-neutral-400">Additional recovery details (optional)</summary>
+          {([["sleepQuality", "Sleep quality", 1], ["illnessSeverity", "Illness severity (0 = none)", 0], ["hydration", "Hydration", 1], ["workloadToday", "Work demands today", 1]] as const).map(([key, label, min]) => (
+            <label key={key} className="block text-sm text-neutral-300">{label}
+              <select className="ml-2 bg-neutral-900" value={form[key] ?? ""} onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value === "" ? undefined : Number(e.target.value) }))}>
+                <option value="">Not reported</option>
+                {Array.from({length: 11-min}, (_, i) => i+min).map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          ))}
+        </details>
         <SliderControl
           label="Energy"
           value={form.energy}
