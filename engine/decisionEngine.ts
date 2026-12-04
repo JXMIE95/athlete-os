@@ -41,7 +41,7 @@ function activeObjectives(objectives: TrainingObjective[]): TrainingObjective[] 
   const deferred = objectives.filter((objective) => objective.status === "deferred");
   if (deferred.length > 0) return deferred;
 
-  return objectives.filter((objective) => objective.status !== "dropped");
+  return [];
 }
 
 export function buildDecision({
@@ -215,6 +215,11 @@ export function buildScheduledDecision({
   scheduleReasons?: string[];
 }): CoachDecision {
   const base = buildDecision({ athlete, state, objectives, trainingDebt });
+
+  if (scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
+      (base.readiness.status === "red" && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
+    return { ...base, reasons: [`${scheduledObjective.name} deferred — current objective status or recovery takes priority.`, ...base.reasons] };
+  }
 
   const reasons = [
     `${scheduledObjective.name} is on today's schedule.`,
