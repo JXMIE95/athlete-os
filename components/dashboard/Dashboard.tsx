@@ -155,7 +155,18 @@ export function Dashboard() {
 
   const decision = useMemo(() => {
     const athleteProfile = athlete ?? DEFAULT_ATHLETE;
+    const now = Date.now();
+    const recent = (days: number) => progress.sessionHistory.filter(entry => {
+      const age = now - Date.parse(entry.completedAt);
+      return age >= 0 && age <= days * 86400000;
+    });
+    const readinessOverride = calculateReadiness(state, {
+      sessionsLast7Days: recent(7).length,
+      lowerBodySessionsLast3: recent(3).filter(entry => entry.objectiveId === "lower-force").length,
+      fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
+    });
     const baseInput = {
+      readinessOverride,
       athlete: athleteProfile,
       state,
       objectives: progress.objectives,
@@ -177,6 +188,8 @@ export function Dashboard() {
     progress.objectives,
     progress.trainingDebt,
     progress.weekSchedule?.coachNotes,
+    progress.sessionHistory,
+    progress.learning,
     isTodayTrainingDay,
     todayPlanDay?.mission,
   ]);
