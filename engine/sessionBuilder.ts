@@ -138,6 +138,7 @@ function buildEmergencySession({
   const slots: PrescriptionSlot[] = [];
 
   for (const requirement of fallbackRequirements) {
+    if ((missionIntent === "restore_recovery" || missionIntent === "improve_mobility" || readiness.status === "red") && requirement.pattern !== "mobility") continue;
     const selection = selectExerciseForRequirement(requirement, {
       athlete,
       state,
@@ -469,6 +470,7 @@ export function buildSession({
       for (const entry of fillerPrescription.exercises) {
         if (estimated >= targetMinutes) break;
         if (usedIds.has(entry.exercise.id)) continue;
+        if (estimated + (entry.prescription.estimatedMinutes ?? 5) > state.availableMinutes) continue;
         exercises.push(entry);
         usedIds.add(entry.exercise.id);
         estimated += entry.prescription.estimatedMinutes ?? 5;
