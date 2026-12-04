@@ -216,8 +216,7 @@ function scoreExercise(
     score += 20;
     factors.push("equipment available");
   } else {
-    score -= 80;
-    factors.push("equipment unavailable");
+    return { exercise, score: -1000, factors: ["equipment unavailable"] };
   }
 
   if (contraindicationConflict(graph, context.excludeContraindications)) {
@@ -225,8 +224,7 @@ function scoreExercise(
   }
 
   if (!jointStressOk(graph, context.maxJointStress)) {
-    score -= 60;
-    factors.push("joint stress too high");
+    return { exercise, score: -1000, factors: ["joint stress too high"] };
   } else {
     score += 8;
     factors.push("joint stress acceptable");
@@ -240,8 +238,7 @@ function scoreExercise(
     score += 10;
     factors.push("appropriate difficulty");
   } else {
-    score -= 35;
-    factors.push("difficulty too high");
+    return { exercise, score: -1000, factors: ["difficulty too high"] };
   }
 
   if (requirement.maxProgressionLevel !== undefined) {
@@ -375,24 +372,12 @@ function filterCandidates(
   options?: {
     category?: ExerciseCategory;
     relaxIntent?: boolean;
-    relaxJointStress?: boolean;
-    relaxDifficulty?: boolean;
-    relaxContraindications?: boolean;
   }
 ): Exercise[] {
   const difficultyCeiling =
-    options?.relaxDifficulty
-      ? 5
-      : context.maxDifficulty ??
-        TRAINING_AGE_DIFFICULTY_CEILING[context.athlete.trainingAge];
-
-  const contraindications = options?.relaxContraindications
-    ? undefined
-    : context.excludeContraindications;
-
-  const maxJointStress = options?.relaxJointStress
-    ? undefined
-    : context.maxJointStress;
+    context.maxDifficulty ?? TRAINING_AGE_DIFFICULTY_CEILING[context.athlete.trainingAge];
+  const contraindications = context.excludeContraindications;
+  const maxJointStress = context.maxJointStress;
 
   return Object.values(EXERCISES).filter((exercise) => {
     const graph = graphFor(exercise);
@@ -485,32 +470,6 @@ export function selectExerciseForRequirement(
   }> = [
     { relax: { category: options?.category } },
     { label: "intent", relax: { category: options?.category, relaxIntent: true } },
-    {
-      label: "joint stress",
-      relax: {
-        category: options?.category,
-        relaxIntent: true,
-        relaxJointStress: true,
-      },
-    },
-    {
-      label: "difficulty",
-      relax: {
-        category: options?.category,
-        relaxIntent: true,
-        relaxJointStress: true,
-        relaxDifficulty: true,
-      },
-    },
-    {
-      label: "contraindications",
-      relax: {
-        relaxIntent: true,
-        relaxJointStress: true,
-        relaxDifficulty: true,
-        relaxContraindications: true,
-      },
-    },
   ];
 
   for (const attempt of attempts) {
