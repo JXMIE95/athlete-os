@@ -22,7 +22,13 @@ const painLabels: Record<PainArea, string> = {
   ankle: "Ankle pain",
 };
 
-export function calculateReadiness(state: AthleteState): ReadinessReport {
+export type ReadinessContext = {
+  sessionsLast7Days?: number;
+  lowerBodySessionsLast3?: number;
+  fatigueAccumulationRate?: number;
+};
+
+export function calculateReadiness(state: AthleteState, context?: ReadinessContext): ReadinessReport {
   let score = 100;
   const limitingFactors: string[] = [];
 
@@ -79,6 +85,23 @@ export function calculateReadiness(state: AthleteState): ReadinessReport {
     score -= 10;
     limitingFactors.push("High non-training workload today");
   }
+
+  // Historical fatigue signals follow the existing advanced check-in weights.
+  let historicalFatigue = 0;
+  if ((context?.lowerBodySessionsLast3 ?? 0) >= 2 && state.soreness >= 5) {
+    historicalFatigue += 20;
+    limitingFactors.push("Recent lower-body fatigue");
+  }
+  if ((context?.sessionsLast7Days ?? 0) >= 5 && state.energy <= 5) {
+    historicalFatigue += 15;
+    limitingFactors.push("High weekly frequency with low energy");
+  }
+  if ((context?.fatigueAccumulationRate ?? 0) > 0.65) {
+    historicalFatigue += 8;
+    limitingFactors.push("History suggests slower fatigue dissipation");
+  }
+  // Match the advanced readiness blend's fatigue contribution (0.15 × 0.7).
+  score -= historicalFatigue * 0.105;
 
   const finalScore = Math.round(clamp(score, 0, 100));
 
