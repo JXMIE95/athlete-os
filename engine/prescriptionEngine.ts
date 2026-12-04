@@ -694,6 +694,21 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     weightDecision = { ...weightDecision, weight: previousWeight, reason: "Load held — recovery or pain takes priority over progression." };
   }
 
+  // RULE: RG-014 — amber strength work uses controlled tempo and reduced load.
+  if (graphMeta.category === "strength" && d.readinessTier === "amber") {
+    prescription.tempo = "41X1";
+    if (previousWeight !== undefined && weightDecision.weight !== undefined) {
+      const cap = Math.floor(previousWeight * 0.95 / 2.5) * 2.5;
+      if (weightDecision.weight > cap) {
+        weightDecision = { weight: cap, reason: "Load reduced for amber readiness — controlled tempo and movement quality." };
+      }
+    }
+  }
+  // RULE: RG-015 — final intensity cap after goal-specific adjustments.
+  if (d.readinessTier === "red" && (graphMeta.category === "strength" || graphMeta.category === "accessory")) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 6);
+  }
+
   if (weightDecision.weight !== undefined) {
     prescription.targetWeight = weightDecision.weight;
   }
