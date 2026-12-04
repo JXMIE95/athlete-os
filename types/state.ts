@@ -21,4 +21,8 @@ export type AthleteState = {
   availableMinutes: number;
 
   pain: Record<PainArea, PainStatus>;
+  sleepQuality?: number;
+  illnessSeverity?: number;
+  hydration?: number;
+  workloadToday?: number;
 };
