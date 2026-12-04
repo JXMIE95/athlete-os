@@ -140,6 +140,9 @@ export function fillSessionToTimeBudget({
       performance: exercisePerformance[match.id],
     });
 
+    const addedMinutes = prescribed.prescription.estimatedMinutes ?? 5;
+    if (estimated + addedMinutes > state.availableMinutes) continue;
+
     usedIds.add(match.id);
     current.push({
       ...prescribed,
@@ -147,7 +150,7 @@ export function fillSessionToTimeBudget({
       selectionReason: `Added to fill today's ${state.availableMinutes}-minute session — ${slot.kind} support work.`,
     });
 
-    estimated += prescribed.prescription.estimatedMinutes ?? 5;
+    estimated += addedMinutes;
     fillersAdded += 1;
   }
 
