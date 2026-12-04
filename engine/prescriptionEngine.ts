@@ -723,6 +723,14 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.notes = `${prescription.notes ?? ""} Conditioning shortened — aerobic flush only.`.trim();
   }
 
+  // RULE: PW-006, PW-007, PW-020 — enforce after all goal overrides.
+  if (graphMeta.isPowerSlot) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "green" ? 6 : 5);
+    prescription.rest = d.readinessTier === "green" ? "90 sec" : "2 min";
+    if (d.readinessTier === "amber" && prescription.sets !== undefined) prescription.sets = Math.min(3, prescription.sets);
+    prescription.estimatedMinutes = estimateMinutes(prescription);
+  }
+
   if (!prescription.estimatedMinutes) {
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
