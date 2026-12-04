@@ -15,7 +15,10 @@ import { calculateReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleFoundationSessionExercises } from "./sessionAssembly";
-import { buildPainActivationBlock } from "./painAdaptation";
+import { buildPainActivationBlock, painContraindications } from "./painAdaptation";
+import { deriveExerciseSelectionLimits } from "./exerciseSelector";
+import { findExercises } from "./exerciseSearch";
+import type { Contraindication } from "../types/exercise";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { estimateSessionMinutes } from "./sessionDensity";
 
@@ -121,6 +124,11 @@ export function buildFoundationWeekSession(
     onboarding.starterProgram.title,
   ];
 
+  const limits = deriveExerciseSelectionLimits(athlete, state, { foundationWeekActive: true });
+  const safeIds = new Set(findExercises({
+    ...limits,
+    excludeContraindications: [...painContraindications(state), ...athlete.injuries.filter(i => i.severity >= 6).map(i => i.area as Contraindication)],
+  }).map(exercise => exercise.id));
   const slots: PrescriptionSlot[] = [];
   const foundationIds = new Set<string>();
 
@@ -135,6 +143,10 @@ export function buildFoundationWeekSession(
       continue;
     }
 
+    if (!safeIds.has(exercise.id)) {
+      reasons.push(`Skipped ${exercise.name} — current safety or difficulty limits.`);
+      continue;
+    }
     foundationIds.add(exercise.id);
     slots.push({
       exercise,
