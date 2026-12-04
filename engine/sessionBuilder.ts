@@ -64,6 +64,7 @@ type BuildSessionInput = {
   buildContext?: SessionBuildContext;
   patternStress?: WeekPatternStress;
   learningProfile?: AthleteLearningProfile;
+  readinessOverride?: ReturnType<typeof calculateReadiness>;
 };
 
 function applyPatternStressToMovementPriorities(
@@ -200,6 +201,7 @@ export function buildSession({
   buildContext,
   patternStress = {},
   learningProfile,
+  readinessOverride,
 }: BuildSessionInput): BuiltSession {
   const baseBlueprint = getBlueprintForMission(mission.id);
   const resolvedBlueprint = resolveSessionBlueprint(
@@ -209,7 +211,7 @@ export function buildSession({
     buildContext
   );
   const sessionBlueprint = resolvedBlueprint.blueprint;
-  const readiness = calculateReadiness(state);
+  const readiness = readinessOverride ?? calculateReadiness(state);
   const blueprintAssignment = selectBlueprint(
     buildBlueprintDecisionInput(athlete, state)
   );
@@ -223,6 +225,7 @@ export function buildSession({
       state,
       mission,
       onboarding,
+      readinessOverride: readiness,
       sessionsCompleted: sessionHistory.length,
       blueprintId: foundationBlueprintId,
       exercisePerformance,
@@ -275,6 +278,7 @@ export function buildSession({
   });
 
   const limits = deriveExerciseSelectionLimits(athlete, state, {
+    readinessOverride: readiness,
     foundationWeekActive: onboarding?.foundationWeekActive ?? false,
   });
 
