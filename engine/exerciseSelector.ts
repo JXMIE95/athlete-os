@@ -641,9 +641,10 @@ export function deriveExerciseSelectionLimits(
   }
 
   let maxDifficulty: number | undefined;
-  if (readiness.score < 50) maxDifficulty = 2;
-  else if (readiness.score < 70) maxDifficulty = 3;
-  else maxDifficulty = TRAINING_AGE_DIFFICULTY_CEILING[athlete.trainingAge];
+  const trainingAgeCap = TRAINING_AGE_DIFFICULTY_CEILING[athlete.trainingAge];
+  if (readiness.score < 50) maxDifficulty = Math.min(2, trainingAgeCap);
+  else if (readiness.score < 70) maxDifficulty = Math.min(3, trainingAgeCap);
+  else maxDifficulty = trainingAgeCap;
 
   if (options?.foundationWeekActive) {
     const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
