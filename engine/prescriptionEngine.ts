@@ -726,7 +726,12 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   // RULE: PW-006, PW-007, PW-020 — enforce after all goal overrides.
   if (graphMeta.isPowerSlot) {
     prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "green" ? 6 : 5);
-    prescription.rest = d.readinessTier === "green" ? "90 sec" : "2 min";
+    // Preserve longer recovery already prescribed for performance work.
+    const rest = prescription.rest ?? "";
+    const minimumSeconds = d.readinessTier === "green" ? 90 : 120;
+    const firstNumber = Number(rest.match(/\d+/)?.[0] ?? 0);
+    const seconds = rest.includes("min") ? firstNumber * 60 : firstNumber;
+    if (seconds < minimumSeconds) prescription.rest = d.readinessTier === "green" ? "90 sec" : "2 min";
     if (d.readinessTier === "amber" && prescription.sets !== undefined) prescription.sets = Math.min(3, prescription.sets);
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
