@@ -72,7 +72,8 @@ function PainControl({
   onChange: (value: PainStatus) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-1">
+    <div className="space-y-2 py-1">
+      <div className="flex items-center justify-between gap-3">
       <span className="text-sm text-neutral-300">{label}</span>
       <div className="flex rounded-lg border border-white/10 p-0.5 text-xs">
         <button
@@ -96,6 +97,11 @@ function PainControl({
           Yes
         </button>
       </div>
+      </div>
+      {value.hasPain && (
+        <SliderControl label={`${label} pain severity`} value={value.severity} min={1} max={10}
+          onChange={(severity) => onChange({ hasPain: true, severity })} />
+      )}
     </div>
   );
 }
