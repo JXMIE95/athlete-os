@@ -52,6 +52,17 @@ export function buildDecision({
 }: BuildDecisionInput): CoachDecision {
   const readiness = calculateReadiness(state);
   const candidates = activeObjectives(objectives);
+  if (candidates.length === 0) {
+    return {
+      chosenObjective: {
+        id: "mobility", name: "Recovery and mobility", intent: "restore_recovery",
+        priority: 1, urgency: 1, fatigueCost: 1, recoveryCost: 1,
+        canMerge: false, canSplit: false, canCarryForward: false, status: "pending",
+      },
+      readiness,
+      reasons: ["No eligible training objectives remain — prioritising recovery rather than forcing additional training."],
+    };
+  }
 
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
