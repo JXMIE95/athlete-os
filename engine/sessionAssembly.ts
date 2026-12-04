@@ -134,6 +134,19 @@ function tagWorkoutPhases(exercises: SessionExercise[]): SessionExercise[] {
 
 
 
+// RULE: PW-001 — preserve relative order within each group.
+export function orderFreshPower(exercises: SessionExercise[]): SessionExercise[] {
+  const priority = (entry: SessionExercise): number => {
+    if (entry.sessionPhase === "recovery") return 3;
+    if (entry.exercise.category === "warmup" ||
+        ["raise", "activate", "mobilize"].includes(entry.sessionPhase ?? "")) return 0;
+    if (entry.exercise.category === "power" || entry.exercise.category === "skill" ||
+        entry.exercise.movementPattern === "sprint") return 1;
+    return 2;
+  };
+  return [...exercises].sort((a, b) => priority(a) - priority(b));
+}
+
 function dedupeExercises(exercises: SessionExercise[]): SessionExercise[] {
 
   const seen = new Set<string>();
@@ -362,7 +375,7 @@ export function assembleSessionExercises({
 
 
 
-  combined = dedupeExercises(combined);
+  combined = orderFreshPower(dedupeExercises(combined));
 
 
 
@@ -552,7 +565,7 @@ export function assembleFoundationSessionExercises({
 
   let combined = [...tagged, ...extraPrep, ...painTagged];
 
-  combined = dedupeExercises(combined);
+  combined = orderFreshPower(dedupeExercises(combined));
 
 
 
