@@ -184,6 +184,20 @@ function scoreExercise(
 ): RankedExerciseCandidate {
   const graph = graphFor(exercise);
   const factors: string[] = [];
+  // RULE: PW-005, PW-010, PW-016, PW-021.
+  const pattern = exercise.movementPattern;
+  const painAt = (area: keyof AthleteState["pain"]) =>
+    context.state.pain[area].hasPain && context.state.pain[area].severity >= 4;
+  if (context.readiness.status === "red" &&
+      (graph.prescriptionCategory === "power" || pattern === "sprint" || pattern === "jump")) {
+    return { exercise, score: -1000, factors: ["explosive work deferred for recovery"] };
+  }
+  if ((pattern === "jump" || pattern === "sprint") && (painAt("knee") || painAt("ankle"))) {
+    return { exercise, score: -1000, factors: ["lower-limb pain limits impact work"] };
+  }
+  if (pattern === "throw" && painAt("shoulder")) {
+    return { exercise, score: -1000, factors: ["shoulder pain limits throwing"] };
+  }
   let score = 0;
 
   if (graphPatternMatches(graph, requirement.pattern)) {
