@@ -48,6 +48,7 @@ import { shouldUseFoundationWeek } from "./foundationWeekProgress";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleSessionExercises } from "./sessionAssembly";
+import { buildRecoveryDaySession } from "./recoveryDaySession";
 
 type BuildSessionInput = {
   evaluatedAt?: string;
@@ -215,6 +216,10 @@ export function buildSession({
   );
   const sessionBlueprint = resolvedBlueprint.blueprint;
   const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt);
+  if (mission.id === "recovery-movement") {
+    const recovery = buildRecoveryDaySession({ athlete, state, sessionHistory, readiness });
+    return { ...recovery, session: { ...recovery.session, isDeloadSession: readiness.deloadRequired === true } };
+  }
   const blueprintAssignment = selectTrainingBlueprint(
     athlete, state, readiness.status, onboarding, foundationSessionsCompleted
   );
