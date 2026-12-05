@@ -88,7 +88,7 @@ function athleticComponentsForMission(
 
 
 
-  if (powerOrLower || mission.id === "zone-2") {
+  if (powerOrLower) {
 
     if (!hasPattern(existing, "sprint")) {
 
