@@ -54,6 +54,7 @@ export default function SessionPage() {
   const [swapKind, setSwapKind] = useState<ExerciseSwapKind | null>(null);
   const [swapOptions, setSwapOptions] = useState<ExerciseSwapOption[]>([]);
   const [finished, setFinished] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [completionMessages, setCompletionMessages] = useState<string[]>([]);
 
   useEffect(() => {
@@ -221,7 +222,13 @@ export default function SessionPage() {
         const workout = loadWorkout();
         if (workout) {
           const checkIn = loadCheckIn();
+          const resultId = sessionStorage.getItem('athlete-result-id') ?? crypto.randomUUID();
+          sessionStorage.setItem('athlete-result-id', resultId);
+          setSaveError(null);
+          try {
           const outcome = await completeSession({
+            resultId,
+            readinessStatus: workout.decision.readiness.status,
             session,
             objectiveId: workout.decision.chosenObjective.id,
             objectiveName: workout.decision.chosenObjective.name,
@@ -230,6 +237,11 @@ export default function SessionPage() {
             state: checkIn ?? undefined,
           });
           setCompletionMessages(outcome.messages);
+          sessionStorage.removeItem('athlete-result-id');
+          } catch {
+            setSaveError('Your workout is still saved on this device. Please retry the final set to save your session.');
+            return;
+          }
         }
         clearSetLogs();
         clearWorkout();
@@ -362,6 +374,7 @@ export default function SessionPage() {
           <p className="label mt-3">{session.title}</p>
         </header>
 
+        {saveError && <p role="alert" className="mb-4 rounded-xl border border-amber-700 p-3 text-amber-300">{saveError}</p>}
         {!showIntro && (
           <ProgressBar
             current={completedSetSteps + 1}
