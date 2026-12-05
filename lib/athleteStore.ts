@@ -316,7 +316,7 @@ export async function signOut(): Promise<void> {
   progressCache = null;
   if (typeof window !== "undefined") {
     localStorage.removeItem(scopedKey(PROGRESS_KEY));
-    for (const key of ["athlete-check-in", "athlete-session", "athlete-decision", "athlete-set-logs", "athlete-result-id"]) sessionStorage.removeItem(key);
+    for (const key of ["athlete-check-in", "athlete-session", "athlete-decision", "athlete-set-logs", "athlete-result-id", "athlete-workout-check-in"]) sessionStorage.removeItem(key);
   }
   selectStorageOwner(null);
 }
