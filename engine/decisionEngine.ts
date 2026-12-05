@@ -7,7 +7,7 @@ import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
 import { calculateTrainingDebt, applyDebtToMissionPriority } from "./trainingDebtEngine";
 import type { TrainingDebt } from "../types/trainingDebt";
-import { calculateReadiness, type ReadinessReport } from "./readiness";
+import { calculateReadiness, resolveDeloadReadiness, type ReadinessReport } from "./readiness";
 import {
   debtBoostForObjective,
   highestDebtObjective,
@@ -69,9 +69,9 @@ export function buildDecision({
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
-  const readiness = readinessOverride ?? calculateReadiness(state);
+  const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt, consecutiveRedSessions);
   // RULE: FM-024, FM-033. Recovery takes priority over accumulated hard work.
-  const recoveryRequired = recentHardSessions >= 3 || (readiness.status === "red" && consecutiveRedSessions >= 1);
+  const recoveryRequired = recentHardSessions >= 3 || readiness.deloadRequired === true;
   const recoveryCandidates = objectives.filter(o => (o.status === "pending" || o.status === "deferred") &&
     (o.intent === "develop_capacity" || o.intent === "improve_mobility" || o.intent === "restore_recovery"));
   const candidates = recoveryRequired ? recoveryCandidates : activeObjectives(objectives);
@@ -83,7 +83,7 @@ export function buildDecision({
         canMerge: false, canSplit: false, canCarryForward: false, status: "pending",
       },
       readiness,
-      reasons: ["No eligible training objectives remain — prioritising recovery rather than forcing additional training."],
+      reasons: [...(readiness.deloadRequired ? ["Deload — lower volume and no progression."] : []), "No eligible training objectives remain — prioritising recovery rather than forcing additional training."],
     };
   }
 
@@ -162,6 +162,7 @@ export function buildDecision({
   const chosen = scoredObjectives.sort((a, b) => b.score - a.score)[0];
   const debtLeader = highestDebtObjective(trainingDebt, objectives);
   const reasons: string[] = [];
+  if (readiness.deloadRequired) reasons.push("Deload — lower volume, no progression, pain and safety first.");
   if (recoveryRequired) reasons.push("Recovery priority — recent hard sessions or consecutive red readiness require lower-stress training.");
 
   if (
@@ -262,7 +263,7 @@ export function buildScheduledDecision({
 }): CoachDecision {
   const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, onboarding, sessionHistory, evaluatedAt, foundationSessionsCompleted, recentHardSessions, consecutiveRedSessions });
 
-  const recoveryRequired = recentHardSessions >= 3 || (base.readiness.status === "red" && consecutiveRedSessions >= 1);
+  const recoveryRequired = recentHardSessions >= 3 || base.readiness.deloadRequired === true;
   const recoveryIntent = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(scheduledObjective.intent);
   if ((recoveryRequired && !recoveryIntent) || scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
       ((base.readiness.status === "red" || recentHardSessions >= 3) && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
