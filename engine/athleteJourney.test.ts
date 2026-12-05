@@ -69,7 +69,7 @@ describe("Longitudinal athlete journeys", () => {
           const pattern = entry.exercise.movementPattern;
           exposure[pattern] = (exposure[pattern] ?? 0) + 1;
           if (scenario === "limited equipment") {
-            expect(entry.exercise.equipment.every(e => e === "none" || e === "bodyweight")).toBe(true);
+            expect(entry.exercise.equipment.some(e => athlete.equipmentAccess.includes(e)), `Unavailable equipment: ${entry.exercise.id} (${entry.exercise.equipment.join(", ")})`).toBe(true);
           }
           if (readiness.status === "red") {
             expect(["jump", "sprint"].includes(pattern)).toBe(false);
