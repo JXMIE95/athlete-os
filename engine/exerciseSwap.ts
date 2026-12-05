@@ -75,7 +75,8 @@ export function findProgressionSwapOptions(
   );
 
   const harder = listed
-    .filter((exercise) => exercise.difficulty >= input.currentExercise.difficulty)
+    .filter((exercise) => exercise.difficulty === input.currentExercise.difficulty + 1)
+    .filter(exercise => !(input.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern)))
     .sort((a, b) => a.difficulty - b.difficulty);
 
   return harder.slice(0, 6).map((exercise) => ({
