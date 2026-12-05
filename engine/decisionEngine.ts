@@ -80,7 +80,8 @@ export function buildDecision({
     };
   }
 
-  const cutoff = evaluatedAt ? Date.parse(evaluatedAt) : Infinity;
+  const parsedEvaluation = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
+  const cutoff = Number.isFinite(parsedEvaluation) ? parsedEvaluation : Infinity;
   const validHistory = sessionHistory.filter(s => Number.isFinite(Date.parse(s.completedAt)) && Date.parse(s.completedAt) <= cutoff).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
   const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
   const scoredObjectives = candidates.map((objective) => {
