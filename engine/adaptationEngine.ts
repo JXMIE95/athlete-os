@@ -181,28 +181,27 @@ function analyzeExerciseOutcomes(
   return outcomes;
 }
 
-export function calculateFatigue(input: FatigueInput): number {
-  let fatigue = input.previousFatigue;
-
-  const rpeLoad = input.averageRPE ?? 6;
-  const durationLoad = clamp(input.sessionDuration / 60, 0.4, 1.4);
-  // Preserve the original full-session calibration while scaling incomplete work down.
+/** Existing session-load calibration, before rest-day decay or score clipping. */
+export function calculateSessionFatigueLoad(input: FatigueInput): number {
+  const rpeLoad = clamp(Number.isFinite(input.averageRPE) ? input.averageRPE! : 6, 0, 10);
+  const durationLoad = clamp(input.sessionDuration / 60, 0, 1.4);
   const completionLoad = 0.85 * clamp(input.completionRate, 0, 1);
-
-  let sessionLoad = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
-
+  let added = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
   for (const outcome of input.exerciseOutcomes) {
     if (!outcome.skipped && !outcome.preparation && (outcome.category === "power" || outcome.pattern === "sprint")) {
-      sessionLoad += 2 * clamp(outcome.setsCompleted / Math.max(1, outcome.setsExpected), 0, 1);
+      added += 2 * clamp(outcome.setsCompleted / Math.max(1, outcome.setsExpected), 0, 1);
     }
   }
-
-  let added = sessionLoad;
   if (input.readinessStatus === "amber") added *= 1.1;
   if (input.readinessStatus === "red") added *= 0.75;
+  return added;
+}
 
-  fatigue = clamp(fatigue + added - FATIGUE_DECAY_PER_DAY, 0, MAX_SCORE);
-  return Math.round(fatigue * 10) / 10;
+export function calculateFatigue(input: FatigueInput): number {
+  // One day remains the legacy standalone default. Real completions supply elapsed time.
+  const elapsed = Number.isFinite(input.elapsedDays) ? Math.max(0, input.elapsedDays!) : 1;
+  const rested = Math.max(0, input.previousFatigue - FATIGUE_DECAY_PER_DAY * elapsed);
+  return Math.round(clamp(rested + calculateSessionFatigueLoad(input), 0, MAX_SCORE) * 10) / 10;
 }
 
 export function calculateRecovery(input: RecoveryInput): number {
@@ -527,27 +526,28 @@ export function calculateAdaptation(
 
   applyDimensionExposure(updated, exerciseOutcomes, summary.completionRate);
 
-  // Apply the existing daily decay for actual elapsed rest days, not just sessions.
-  const lastCompleted = input.progress.sessionHistory[0]?.completedAt;
-  const elapsedDays = lastCompleted ? Math.max(1, (Date.parse(input.result.completedAt) - Date.parse(lastCompleted)) / 86400000) : 1;
-  const restedFatigue = Math.max(0, previous.fatigue - FATIGUE_DECAY_PER_DAY * Math.max(0, (Number.isFinite(elapsedDays) ? elapsedDays : 1) - 1));
-  const fatigueAdded = calculateFatigue({
+  // Apply decay exactly once, based on elapsed time rather than session count.
+  // Use the last adaptation timestamp where available, otherwise valid history.
+  const completedAt = Date.parse(input.result.completedAt);
+  const adaptedAt = Date.parse(previous.lastAdaptedAt ?? "");
+  const historyDates = input.progress.sessionHistory.map(entry => Date.parse(entry.completedAt))
+    .filter(at => Number.isFinite(at) && at <= completedAt);
+  const lastCompleted = Number.isFinite(adaptedAt) && adaptedAt <= completedAt
+    ? adaptedAt : historyDates.length ? Math.max(...historyDates) : NaN;
+  const elapsedDays = Number.isFinite(lastCompleted) && Number.isFinite(completedAt)
+    ? Math.max(0, (completedAt - lastCompleted) / 86_400_000) : 1;
+  const fatigueInput: FatigueInput = {
     sessionDuration: input.result.session.duration,
     averageRPE: summary.averageRPE,
     completionRate: summary.completionRate,
     exerciseOutcomes,
-    previousFatigue: restedFatigue,
+    previousFatigue: previous.fatigue,
     readinessStatus,
-  }) - restedFatigue;
-
-  updated.fatigue = calculateFatigue({
-    sessionDuration: input.result.session.duration,
-    averageRPE: summary.averageRPE,
-    completionRate: summary.completionRate,
-    exerciseOutcomes,
-    previousFatigue: restedFatigue,
-    readinessStatus,
-  });
+    elapsedDays,
+  };
+  const sessionFatigueAdded = calculateSessionFatigueLoad(fatigueInput);
+  updated.fatigue = calculateFatigue(fatigueInput);
+  const fatigueAdded = updated.fatigue - previous.fatigue;
 
   updated.recovery = calculateRecovery({
     sleepHours: postState.sleepHours,
@@ -555,7 +555,7 @@ export function calculateAdaptation(
     stress: postState.stress,
     energy: postState.energy,
     previousRecovery: previous.recovery,
-    sessionFatigueAdded: Math.max(0, fatigueAdded),
+    sessionFatigueAdded,
     painSeverity: pain,
   });
 
