@@ -688,7 +688,8 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   });
 
   // RULE: PR-001, PR-006, PR-008 — readiness and pain override load progression.
-  const previousWeight = input.performance?.lastWeight;
+  const rawPreviousWeight = input.performance?.lastWeight;
+  const previousWeight = rawPreviousWeight !== undefined && Number.isFinite(rawPreviousWeight) && rawPreviousWeight >= 0 ? rawPreviousWeight : undefined;
   if (previousWeight !== undefined && weightDecision.weight !== undefined &&
       weightDecision.weight > previousWeight &&
       (d.readinessTier !== "green" || d.painSeverity >= 4)) {
@@ -702,6 +703,15 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     weightDecision = { weight: previousWeight, reason: "Deload — working load held; no progression." };
   }
 
+  // RULE: PR-021 — power advances through velocity/complexity, not RPE load chasing.
+  if (graphMeta.isPowerSlot && previousWeight !== undefined && weightDecision.weight !== undefined && weightDecision.weight > previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Power load held — preserve explosive output rather than adding load from RPE undershoot." };
+  }
+  if (graphMeta.isPowerSlot && previousWeight !== undefined && (input.performance?.lastRPE ?? 0) > 6) {
+    const reduced = Math.max(0, previousWeight - 2.5);
+    weightDecision = { weight: Math.min(weightDecision.weight ?? reduced, reduced), reason: "Power effort exceeded RPE 6 — reduce load and preserve speed." };
+  }
+
   // RULE: RG-014 — amber strength work uses controlled tempo and reduced load.
   if (graphMeta.category === "strength" && d.readinessTier === "amber") {
     prescription.tempo = "41X1";
@@ -711,6 +721,13 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
         weightDecision = { weight: cap, reason: "Load reduced for amber readiness — controlled tempo and movement quality." };
       }
     }
+  }
+  // RULE: PR-003 — final cap after goal and history modifiers.
+  if ((d.trainingAge === "beginner" || d.readinessTier === "amber") && graphMeta.category === "strength") {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 7, 7);
+  }
+  if (d.painSeverity >= 4 && (graphMeta.category === "strength" || graphMeta.category === "accessory")) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 6);
   }
   // RULE: RG-015 — final intensity cap after goal-specific adjustments.
   if (d.readinessTier === "red" && (graphMeta.category === "strength" || graphMeta.category === "accessory")) {
