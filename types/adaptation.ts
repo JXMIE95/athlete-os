@@ -102,6 +102,7 @@ export type SessionExerciseOutcome = {
   exerciseId: string;
   pattern: MovementPattern;
   category: string;
+  preparation?: boolean;
   completed: boolean;
   skipped: boolean;
   setsCompleted: number;
@@ -166,6 +167,7 @@ export type FatigueInput = {
   completionRate: number;
   exerciseOutcomes: SessionExerciseOutcome[];
   previousFatigue: number;
+  elapsedDays?: number;
   readinessStatus: "green" | "amber" | "red";
 };
 

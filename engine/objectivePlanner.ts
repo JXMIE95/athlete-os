@@ -1,3 +1,4 @@
+import { missionCompletionRate } from "./sessionProgressUpdates";
 import type { Goal } from "../types/athlete";
 
 import type { TrainingObjective } from "../types/objectives";
@@ -430,7 +431,7 @@ function sessionsCompletedThisWeek(
 
   return sessionHistory.filter(
 
-    (entry) => new Date(entry.completedAt) >= weekStart
+    (entry) => new Date(entry.completedAt) >= weekStart && new Date(entry.completedAt) <= now
 
   ).length;
 
@@ -638,7 +639,15 @@ export function assignWeeklyObjectiveSlots(
 
 ): TrainingObjective[] {
 
-  const sorted = sortObjectivesByPriority(objectives);
+  // DT-040: prioritise neglected eligible missions without increasing session volume.
+  const lastExposure = (id: string) => sessionHistory.filter(entry => entry.objectiveId === id && missionCompletionRate(entry) >= 0.7 && Date.parse(entry.completedAt) <= now.getTime()).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))[0]?.completedAt;
+  const debtBoost = (id: string) => {
+    const last = lastExposure(id);
+    const days = last ? Math.max(0, (now.getTime() - Date.parse(last)) / 86400000) : 28;
+    return Math.min(150, Math.max(0, days - 7) * 8);
+  };
+  const sorted = [...objectives].sort((a,b) =>
+    b.priority + b.urgency + debtBoost(b.id) - a.priority - a.urgency - debtBoost(a.id));
 
   const slotsRemaining = Math.max(
 
@@ -656,7 +665,7 @@ export function assignWeeklyObjectiveSlots(
 
   return sorted.map((objective) => {
 
-    if (objective.status === "completed") return objective;
+    if (objective.status === "completed" || objective.status === "dropped") return objective;
 
 
 
@@ -814,7 +823,7 @@ export function needsWeeklyObjectiveRefresh(
 
   );
 
-  if (active.length === 0 && objectives.length > 0) return true;
+  // Do not reload completed missions within the same week.
 
 
 
@@ -832,7 +841,7 @@ export function needsWeeklyObjectiveRefresh(
 
   if (currentWeek > lastWeek) {
 
-    return active.length === 0;
+    return true;
 
   }
 
@@ -889,6 +898,7 @@ export function ensureWeeklyObjectives(
 
 
   let objectives = progress.objectives;
+  let trainingDebt = progress.trainingDebt;
 
   let changed = false;
 
@@ -901,9 +911,24 @@ export function ensureWeeklyObjectives(
 
 
 
-  if (needsWeeklyObjectiveRefresh(progress.sessionHistory, objectives, now)) {
+  if (progress.objectiveWeekStart ? progress.objectiveWeekStart !== weekStartIso : needsWeeklyObjectiveRefresh(progress.sessionHistory, objectives, now)) {
 
-    objectives = buildWeeklyObjectivesFromGoals(athlete.goals, competition);
+    // FM-031: carry missed planned missions forward as priority, never extra volume.
+    const nextObjectives = buildWeeklyObjectivesFromGoals(athlete.goals, competition);
+    const eligible = new Set(nextObjectives.map(o => o.id));
+    trainingDebt = trainingDebt.filter(d => !d.resolved && eligible.has(d.objectiveId));
+    for (const objective of objectives) {
+      if (objective.status !== "pending" || !objective.canCarryForward || !eligible.has(objective.id)) continue;
+      const existing = trainingDebt.find(d => d.objectiveId === objective.id);
+      if (existing) continue;
+      trainingDebt = [...trainingDebt, {
+        id: `carry-${objective.id}-${weekStartIso}`,
+        objectiveId: objective.id, amount: Math.round(objective.priority * 0.25),
+        priority: objective.priority, createdWeek: Math.floor(now.getTime() / 604800000),
+        reason: "carried_forward", resolved: false,
+      }];
+    }
+    objectives = nextObjectives;
 
     objectives = assignWeeklyObjectiveSlots(
 
@@ -963,9 +988,9 @@ export function ensureWeeklyObjectives(
 
     );
 
-    changed = slotted.some(
+    changed = changed || slotted.some(
 
-      (objective, index) => objective.status !== objectives[index]?.status
+      (objective, index) => objective.status !== objectives.find(o => o.id === objective.id)?.status
 
     );
 
@@ -977,11 +1002,11 @@ export function ensureWeeklyObjectives(
 
   return {
 
-    progress: { ...progress, objectives, weekSchedule },
+    progress: { ...progress, objectives, weekSchedule, trainingDebt, objectiveWeekStart: weekStartIso },
 
     reasons,
 
-    changed,
+    changed: changed || progress.objectiveWeekStart !== weekStartIso,
 
   };
 

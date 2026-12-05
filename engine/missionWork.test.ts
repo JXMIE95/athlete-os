@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_ATHLETE } from "../data/athlete";
+import { TODAY_STATE } from "../data/state";
+import { WEEKLY_OBJECTIVES } from "../data/objectives";
+import { findExerciseById } from "../data/exerciseLibrary";
+import { calculateFatigue, calculateSessionFatigueLoad, calculateRecovery } from "./adaptationEngine";
+import { processSessionCompletion, summarizeSession } from "./sessionResults";
+import { summarizeMissionWork, summarizeDeliveredWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
+import type { SessionExercise } from "../types/sessionExercise";
+import type { TrainingSession } from "../types/session";
+import type { SetLog, SessionSetLogs } from "../types/setLog";
+import type { AthleteProgress } from "../types/athleteProgress";
+import type { SessionExerciseOutcome } from "../types/adaptation";
+
+const date = "2026-07-16T10:00:00Z";
+const exercise = findExerciseById("goblet-squat")!;
+function entry(id: string, extras: Partial<SessionExercise> = {}): SessionExercise {
+  return { id, exercise, selectionReason: "fixture", prescription: { sets: 1, targetRPE: 7 }, ...extras };
+}
+function session(exercises: SessionExercise[]): TrainingSession {
+  return { id: "fixture", title: "Lower force", mission: "Force", week: 1, day: 1, duration: 45, focus: [], exercises };
+}
+function log(setNumber: number, actualWeight = 40, quality: SetLog["quality"] = "good"): SetLog {
+  return { setNumber, actualWeight, actualRPE: 5, targetRPE: 7, quality, completedAt: date };
+}
+
+describe("mission work versus preparation", () => {
+  it("does not complete an objective from successful prep and missed working sets", () => {
+    const prep = Array.from({ length: 6 }, (_, i) => entry("prep-" + i, { preparation: true }));
+    const workout = session([...prep, entry("working", { prescription: { sets: 2 } })]);
+    const setLogs: SessionSetLogs = Object.fromEntries(prep.map(item => [item.id, [log(1)]]));
+    setLogs.working = [log(1, 40, "missed"), log(2, 40, "missed")];
+    const summary = summarizeSession(workout, setLogs);
+    expect(summary.completionRate).toBe(0.75);
+    expect(summarizeMissionWork(workout, setLogs).completionRate).toBe(0);
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    const result = { id: "result", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", setLogs, summary };
+    for (const options of [undefined, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }]) {
+      const next = processSessionCompletion(progress, result, options).progress;
+      expect(next.objectives.find(o => o.id === "lower-force")?.status).toBe("deferred");
+      expect(next.trainingDebt.some(d => d.objectiveId === "lower-force" && !d.resolved)).toBe(true);
+    }
+  });
+
+  it("does not allow completed ramps to create progression streaks or working weights", () => {
+    const workout = session([entry("ramp-1", { rampSet: true }), entry("ramp-2", { rampSet: true }), entry("working", { prescription: { sets: 2, targetRPE: 7 } })]);
+    const logs = { "ramp-1": [log(1, 10)], "ramp-2": [log(1, 20)], working: [log(1, 40), log(2, 40)] };
+    const record = updateExercisePerformanceFromSession({}, workout, logs, date)[exercise.id];
+    expect(record.sessionCount).toBe(1);
+    expect(record.consecutiveUnderTarget).toBe(1);
+    expect(record.lastWeight).toBe(40);
+    expect(updateExercisePerformanceFromSession({}, workout, { "ramp-1": logs["ramp-1"], "ramp-2": logs["ramp-2"] }, date)).toEqual({});
+  });
+
+  it("counts a main mobility slot as mission work even when its phase is mobilize", () => {
+    const mobility = entry("mobility", { sessionPhase: "mobilize" });
+    expect(summarizeMissionWork(session([mobility]), { mobility: [log(1)] }).completionRate).toBe(1);
+  });
+
+  it("does not add maximal-power fatigue credit for a preparation drill", () => {
+    const outcome: SessionExerciseOutcome = { sessionExerciseId: "drill", exerciseId: "drill", pattern: "sprint", category: "skill", completed: true, skipped: false, setsCompleted: 1, setsExpected: 1, exceededPrescription: false, failedPrescription: false };
+    const base = { sessionDuration: 45, averageRPE: 6, completionRate: 1, previousFatigue: 30, readinessStatus: "green" as const };
+    const working = calculateFatigue({ ...base, exerciseOutcomes: [outcome] });
+    const preparation = calculateFatigue({ ...base, exerciseOutcomes: [{ ...outcome, preparation: true }] });
+    expect(working - preparation).toBeCloseTo(2);
+  });
+});
+
+describe("fatigue and evidence integrity", () => {
+  it("decays fatigue according to elapsed time, including same-day sessions", () => {
+    const input = { sessionDuration: 60, averageRPE: 6, completionRate: 1, previousFatigue: 50, readinessStatus: "green" as const, exerciseOutcomes: [] };
+    const gross = calculateSessionFatigueLoad(input);
+    expect(calculateFatigue({ ...input, elapsedDays: 0 })).toBeCloseTo(50 + gross, 1);
+    expect(calculateFatigue({ ...input, elapsedDays: 2 })).toBeCloseTo(42 + gross, 1);
+    expect(calculateSessionFatigueLoad({ ...input, previousFatigue: 100 })).toBe(gross);
+    expect(calculateFatigue({ ...input, completionRate: 0, elapsedDays: 2 })).toBe(42);
+  });
+
+  it("joins learning evidence to working exercises by ID, not array position", () => {
+    const other = findExerciseById("bench-press")!;
+    const workout = session([entry("ramp", { rampSet: true }), entry("working"), entry("other", { exercise: other })]);
+    const setLogs = { ramp: [log(1, 20)], working: [log(1, 40, "missed")], other: [log(1, 40)] };
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    const result = { id: "learning-evidence", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", setLogs, summary: summarizeSession(workout, setLogs) };
+    const next = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }).progress;
+    expect(next.learning?.exercisePreferences[exercise.id]?.skipCount).toBe(1);
+    expect(next.learning?.exercisePreferences[exercise.id]?.successCount).toBe(0);
+    expect(next.learning?.exercisePreferences[other.id]?.successCount).toBe(1);
+    const snapshot = structuredClone(next.learning);
+    processSessionCompletion(next, { ...result, id: "second", completedAt: "2026-07-18T10:00:00Z" }, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE });
+    expect(next.learning).toEqual(snapshot);
+  });
+
+  it("does not treat a successful deload as evidence for working-load progression", () => {
+    const workout = { ...session([entry("working")]), isDeloadSession: true };
+    const logs = { working: [log(1, 40)] };
+    const record = updateExercisePerformanceFromSession({}, workout, logs, date)[exercise.id];
+    expect(record.lastWeight).toBe(40);
+    expect(record.consecutiveUnderTarget).toBe(0);
+    expect(record.lastRPE).toBeUndefined();
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    const result = { id: "deload", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", setLogs: logs, readinessStatus: "green" as const, summary: summarizeSession(workout, logs) };
+    const next = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }).progress;
+    expect(next.adaptation?.progressionFlags).toEqual([]);
+    expect(next.adaptation?.consecutiveStrongSessions).toBe(0);
+  });
+});
+
+describe("delivered training dose", () => {
+  it("weights timed aerobic work by duration and excludes missed and duplicate sets", () => {
+    const workout = session([
+      entry("strength", { prescription: { sets: 4, estimatedMinutes: 12, targetRPE: 7 } }),
+      entry("aerobic", { prescription: { duration: "20 min", estimatedMinutes: 20, targetRPE: 4 } }),
+    ]);
+    const logs = {
+      strength: [{ ...log(1), actualRPE: 8 }, { ...log(1), actualRPE: 8 }, log(2, 40, "missed"), log(9)],
+      aerobic: [{ ...log(1), actualRPE: 4 }],
+    };
+    const delivered = summarizeDeliveredWork(workout, logs);
+    expect(delivered.estimatedCompletedMinutes).toBe(23);
+    expect(delivered.timeWeightedRPE).toBeCloseTo((3 * 8 + 20 * 4) / 23);
+    expect(summarizeDeliveredWork(workout, {})).toEqual({ estimatedCompletedMinutes: 0, timeWeightedRPE: undefined });
+  });
+});
+
+describe("recovery estimate stability", () => {
+  const normal = { sleepHours: 7, energy: 7, soreness: 3, stress: 4, painSeverity: 3, sessionFatigueAdded: 10 };
+  const iterate = (input: typeof normal, previousRecovery: number) => {
+    for (let i = 0; i < 100; i++) previousRecovery = calculateRecovery({ ...input, previousRecovery });
+    return previousRecovery;
+  };
+  it("does not drift to zero or 100 from repeated identical observations", () => {
+    expect(iterate(normal, 65)).toBeCloseTo(64, 0);
+    expect(iterate(normal, 0)).toBeGreaterThan(60);
+    expect(iterate(normal, 100)).toBeLessThan(70);
+  });
+  it("remains responsive to poor sleep, soreness and genuine training strain", () => {
+    const poor = { ...normal, sleepHours: 4, energy: 3, soreness: 8, stress: 8, painSeverity: 6, sessionFatigueAdded: 15 };
+    expect(iterate(poor, 65)).toBeLessThan(30);
+    expect(calculateRecovery({ ...normal, previousRecovery: 65, sessionFatigueAdded: 20 })).toBeLessThan(calculateRecovery({ ...normal, previousRecovery: 65, sessionFatigueAdded: 5 }));
+  });
+});

@@ -10,10 +10,12 @@ import type { AthleteState } from "../types/state";
 import type { AthleteProgress } from "../types/athleteProgress";
 import {
   summarizeSession,
+  summarizeMissionWork,
   updateExercisePerformanceFromSession,
   updateObjectivesAfterSession,
   updateTrainingDebtAfterSession,
 } from "./sessionProgressUpdates";
+import { calculateReadiness } from "./readiness";
 import { graduateFoundationWeek } from "./foundationWeekProgress";
 
 export type SessionCompletionOutcome = {
@@ -45,6 +47,7 @@ export function processSessionCompletion(
     options?.blueprintId ?? progress.adaptation?.blueprintId ?? "strength";
 
   if (athlete && state) {
+    result = { ...result, readinessStatus: result.readinessStatus ?? calculateReadiness(state).status };
     const adaptationInput: AdaptationSessionInput = {
       athlete,
       state,
@@ -73,7 +76,7 @@ export function processSessionCompletion(
     };
   }
 
-  const { summary } = result;
+  const summary = summarizeMissionWork(result.session, result.setLogs);
   const objectivesUpdate = updateObjectivesAfterSession(
     progress.objectives,
     result.objectiveId,
@@ -119,9 +122,10 @@ export function processSessionCompletion(
 
   return {
     progress: graduateFoundationWeek({
+      ...progress,
       objectives: objectivesUpdate.objectives,
       trainingDebt,
-      sessionHistory: [result, ...progress.sessionHistory].slice(0, 50),
+      sessionHistory: [{ ...result, missionSummary: summary }, ...progress.sessionHistory].slice(0, 50),
       exercisePerformance,
       adaptation: progress.adaptation,
       learning: progress.learning,
@@ -152,5 +156,6 @@ export function buildCompletedSessionResult({
     objectiveName,
     setLogs,
     summary: summarizeSession(session, setLogs),
+    missionSummary: summarizeMissionWork(session, setLogs),
   };
 }

@@ -1,12 +1,13 @@
 import type { TrainingObjective } from "../types/objectives";
 import type { TrainingDebt } from "../types/trainingDebt";
 import type {
+  CompletedSessionResult,
   ExercisePerformanceRecord,
   SessionResultSummary,
 } from "../types/sessionResult";
 import type { TrainingSession } from "../types/session";
 import type { SessionSetLogs } from "../types/setLog";
-import { getSetCount } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
 
 export function summarizeSession(
   session: TrainingSession,
@@ -21,7 +22,9 @@ export function summarizeSession(
     const expected = getSetCount(sessionExercise.prescription);
     totalSets += expected;
 
-    const logs = setLogs[sessionExercise.id] ?? [];
+    const logs = [...new Map((setLogs[sessionExercise.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()];
     const unlogged = Math.max(0, expected - logs.length);
     missedSets += unlogged;
 
@@ -32,7 +35,7 @@ export function summarizeSession(
         completedSets += 1;
       }
 
-      if (log.actualRPE !== undefined) {
+      if (log.quality !== "missed" && log.actualRPE !== undefined && Number.isFinite(log.actualRPE) && log.actualRPE >= 0 && log.actualRPE <= 10) {
         rpeValues.push(log.actualRPE);
       }
     }
@@ -53,6 +56,51 @@ export function summarizeSession(
   };
 }
 
+/**
+ * Estimate delivered session minutes from the completed portion of each block.
+ * This is not measured elapsed time: the logger currently records set completion,
+ * not active duration. Weight effort by estimated minutes, not by log count.
+ */
+export function summarizeDeliveredWork(session: TrainingSession, setLogs: SessionSetLogs): {
+  estimatedCompletedMinutes: number; timeWeightedRPE: number | undefined;
+} {
+  let minutes = 0;
+  let weightedEffort = 0;
+  for (const entry of session.exercises) {
+    const expected = getSetCount(entry.prescription);
+    const estimated = entry.prescription.estimatedMinutes;
+    const blockMinutes = estimated !== undefined && Number.isFinite(estimated) && estimated > 0 ? estimated : 5;
+    const logs = [...new Map((setLogs[entry.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()].filter(log => log.quality !== "missed");
+    const perSet = blockMinutes / expected;
+    for (const log of logs) {
+      const reported = log.actualRPE;
+      const target = entry.prescription.targetRPE;
+      const effort = reported !== undefined && Number.isFinite(reported) && reported >= 0 && reported <= 10
+        ? reported : target !== undefined && Number.isFinite(target) && target >= 0 && target <= 10
+        ? target : isPreparationExercise(entry) ? 3 : 6;
+      minutes += perSet;
+      weightedEffort += perSet * effort;
+    }
+  }
+  return { estimatedCompletedMinutes: minutes, timeWeightedRPE: minutes > 0 ? weightedEffort / minutes : undefined };
+}
+
+/** A completed warm-up is not evidence that the mission itself was completed. */
+export function summarizeMissionWork(session: TrainingSession, setLogs: SessionSetLogs): SessionResultSummary {
+  return summarizeSession({ ...session, exercises: session.exercises.filter(entry => !isPreparationExercise(entry)) }, setLogs);
+}
+
+export function missionCompletionRate(result: CompletedSessionResult): number {
+  if (result.missionSummary) return result.missionSummary.completionRate;
+  // Existing saved workouts remain readable; recalculate where preparation
+  // was included in the legacy overall completion count.
+  return result.session.exercises.some(isPreparationExercise)
+    ? summarizeMissionWork(result.session, result.setLogs).completionRate
+    : result.summary.completionRate;
+}
+
 export function updateExercisePerformanceFromSession(
   performance: Record<string, ExercisePerformanceRecord>,
   session: TrainingSession,
@@ -62,24 +110,39 @@ export function updateExercisePerformanceFromSession(
   const next = { ...performance };
 
   for (const sessionExercise of session.exercises) {
-    const logs = (setLogs[sessionExercise.id] ?? []).filter(
-      (log) => log.quality !== "missed"
-    );
+    if (isPreparationExercise(sessionExercise)) continue;
+    const expected = getSetCount(sessionExercise.prescription);
+    const logs = [...new Map((setLogs[sessionExercise.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()]
+      .filter(log => log.quality !== "missed").sort((a,b) => a.setNumber - b.setNumber);
 
-    if (logs.length === 0) continue;
+    if (logs.length === 0) {
+      const id = sessionExercise.exercise.id;
+      if (next[id]) next[id] = { ...next[id], consecutiveUnderTarget: 0, consecutiveOverTarget: 0 };
+      continue;
+    }
 
     const lastSet = logs[logs.length - 1];
     const exerciseId = sessionExercise.exercise.id;
     const existing = next[exerciseId];
 
+    const target = lastSet.targetRPE ?? sessionExercise.prescription.targetRPE;
+    const actual = lastSet.actualRPE;
+    const validWeight = lastSet.actualWeight !== undefined && Number.isFinite(lastSet.actualWeight) && lastSet.actualWeight >= 0;
+    const validRpe = actual !== undefined && Number.isFinite(actual) && actual >= 0 && actual <= 10;
+    const validEvidence = !session.isDeloadSession && !session.isRecoverySession && logs.length >= expected * 0.7 && target !== undefined && Number.isFinite(target) && actual !== undefined &&
+      Number.isFinite(actual) && actual >= 0 && actual <= 10;
     next[exerciseId] = {
       exerciseId,
-      lastWeight: lastSet.actualWeight ?? lastSet.targetWeight,
+      lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
-      lastTargetRPE: lastSet.targetRPE ?? sessionExercise.prescription.targetRPE,
-      lastRPE: lastSet.actualRPE,
+      lastTargetRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? target : undefined,
+      lastRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? actual : undefined,
       lastCompletedAt: completedAt,
       sessionCount: (existing?.sessionCount ?? 0) + 1,
+      consecutiveUnderTarget: validEvidence && actual! <= target! - 1 ? (existing?.consecutiveUnderTarget ?? 0) + 1 : 0,
+      consecutiveOverTarget: validEvidence && actual! >= target! + 1 ? (existing?.consecutiveOverTarget ?? 0) + 1 : 0,
     };
   }
 
@@ -147,6 +210,8 @@ function addTrainingDebt(
     createdWeek?: number;
   }
 ): TrainingDebt[] {
+  const existing = debt.find(entry => !entry.resolved && entry.objectiveId === params.objectiveId && entry.reason === params.reason);
+  if (existing) return debt.map(entry => entry.id === existing.id ? { ...entry, amount: Math.min(100, entry.amount + params.amount), priority: Math.max(entry.priority, params.priority) } : entry);
   return [
     ...debt,
     {

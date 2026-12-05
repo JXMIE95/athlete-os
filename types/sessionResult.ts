@@ -15,8 +15,11 @@ export type CompletedSessionResult = {
   session: TrainingSession;
   objectiveId: string;
   objectiveName: string;
+  readinessStatus?: "green" | "amber" | "red";
   setLogs: SessionSetLogs;
   summary: SessionResultSummary;
+  /** Completion of prescribed training work, excluding preparation. */
+  missionSummary?: SessionResultSummary;
 };
 
 export type ExercisePerformanceRecord = {
@@ -27,4 +30,6 @@ export type ExercisePerformanceRecord = {
   lastRPE?: number;
   lastCompletedAt: string;
   sessionCount: number;
+  consecutiveUnderTarget?: number;
+  consecutiveOverTarget?: number;
 };

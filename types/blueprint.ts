@@ -21,6 +21,9 @@ export type MovementQualityAssessment = {
 export type BlueprintDecisionInput = {
   athlete: Athlete;
   state: AthleteState;
+  /** Onboarding strategy to evaluate against today’s gates during Foundation Week. */
+  foundationBlueprintId?: BlueprintId;
+  readinessStatus?: BlueprintReadinessStatus;
   /** Persisted strategy from profile — used for switch detection */
   currentBlueprintId?: BlueprintId;
   movementQuality?: MovementQualityAssessment;

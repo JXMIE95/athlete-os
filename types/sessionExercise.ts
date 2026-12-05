@@ -14,4 +14,8 @@ export type SessionExercise = {
   foundationSlot?: boolean;
   sessionPhase?: SessionPhase;
   rampSet?: boolean;
+  /** True for supplementary preparation, not the primary mission work. */
+  preparation?: boolean;
+  /** Prescribed role, used when reducing volume to fit the time budget. */
+  slotPriority?: "primary" | "secondary" | "accessory" | "optional" | "filler";
 };

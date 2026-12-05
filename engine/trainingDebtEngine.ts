@@ -1,5 +1,8 @@
+import { missionCompletionRate } from "./sessionProgressUpdates";
+import { isPreparationExercise } from "../lib/sessionSets";
 import type { SessionComponentKind } from "../types/sessionBlueprint";
 import type { Exercise } from "../types/exercise";
+import { resolveExercise } from "./exerciseGraph";
 import type {
   AthleticQuality,
   BlueprintId,
@@ -142,6 +145,7 @@ function sessionExposure(
 ): {
   patterns: Set<MovementPattern>;
   qualities: Set<AthleticQuality>;
+  lastQualityAt: Partial<Record<AthleticQuality, string>>;
   categories: Set<string>;
   lastPatternAt: Partial<Record<MovementPattern, string>>;
   mobilitySkipCount: number;
@@ -152,6 +156,11 @@ function sessionExposure(
 } {
   const patterns = new Set<MovementPattern>();
   const qualities = new Set<AthleticQuality>();
+  const lastQualityAt: Partial<Record<AthleticQuality, string>> = {};
+  const creditQuality = (quality: AthleticQuality, date: string) => {
+    qualities.add(quality);
+    if (!lastQualityAt[quality] || Date.parse(date) > Date.parse(lastQualityAt[quality]!)) lastQualityAt[quality] = date;
+  };
   const categories = new Set<string>();
   const lastPatternAt: Partial<Record<MovementPattern, string>> = {};
   let mobilitySkipCount = 0;
@@ -163,7 +172,7 @@ function sessionExposure(
   for (const result of sessions) {
     const completedAt = result.completedAt;
 
-    if (result.summary.completionRate < 0.7) {
+    if (missionCompletionRate(result) < 0.7) {
       reducedVolumeCount += 1;
     }
     if (result.summary.averageRPE !== undefined && result.summary.averageRPE >= 8.5) {
@@ -172,12 +181,28 @@ function sessionExposure(
 
     for (const sessionExercise of result.session.exercises) {
       const ex = sessionExercise.exercise;
-      categories.add(ex.category);
-      categories.add(canonicalPattern(ex.movementPattern));
-
-      for (const pattern of exercisePatterns(ex)) {
-        patterns.add(pattern);
-        lastPatternAt[pattern] = completedAt;
+      // Count delivered training, not merely prescribed exercises or warm-up exposure.
+      const expectedSets = sessionExercise.prescription.sets ?? 1;
+      const validLogs = new Map((result.setLogs[sessionExercise.id] ?? [])
+        .filter(l => Number.isInteger(l.setNumber) && l.setNumber >= 1 && l.setNumber <= expectedSets)
+        .map(l => [l.setNumber, l]));
+      const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed").length;
+      if (!isPreparationExercise(sessionExercise) && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
+        // A movement pattern alone does not establish its training stimulus.
+        const graph = resolveExercise(ex).graph;
+        creditQuality(graph.primaryAthleticQuality, completedAt);
+        // Secondary qualities are not automatically credited as a full training stimulus.
+        if (graph.primaryAthleticQuality === "endurance" && ex.category === "conditioning") {
+          creditQuality("work_capacity", completedAt);
+        }
+        categories.add(ex.category);
+        categories.add(canonicalPattern(ex.movementPattern));
+        for (const pattern of exercisePatterns(ex)) {
+          patterns.add(pattern);
+          if (!lastPatternAt[pattern] || Date.parse(completedAt) > Date.parse(lastPatternAt[pattern]!)) {
+            lastPatternAt[pattern] = completedAt;
+          }
+        }
       }
 
       if (ex.category === "mobility" || ex.movementPattern === "mobility") {
@@ -212,6 +237,7 @@ function sessionExposure(
   return {
     patterns,
     qualities,
+    lastQualityAt,
     categories,
     lastPatternAt,
     mobilitySkipCount,
@@ -392,14 +418,12 @@ export function calculateObjectiveDebt(
   persistedDebt: TrainingDebt[] = []
 ): TrainingDebt[] {
   const unresolved = persistedDebt.filter((entry) => !entry.resolved);
-  if (unresolved.length > 0) return unresolved;
-
-  return objectives
+  return [...unresolved, ...objectives
     .filter(
       (objective) =>
         objective.status === "pending" || objective.status === "deferred"
     )
-    .filter((objective) => objective.canCarryForward)
+    .filter((objective) => objective.canCarryForward && !unresolved.some(d => d.objectiveId === objective.id))
     .map((objective) => ({
       id: `debt-${objective.id}-carry`,
       objectiveId: objective.id,
@@ -408,7 +432,7 @@ export function calculateObjectiveDebt(
       createdWeek: 1,
       reason: "carried_forward" as const,
       resolved: false,
-    }));
+    }))];
 }
 
 export function calculateMovementDebt(
@@ -416,7 +440,7 @@ export function calculateMovementDebt(
   requirements: MovementRequirement[] = [],
   blueprintId: BlueprintId
 ): MovementPatternDebt {
-  const sessions = history.completedSessions.slice(0, LOOKBACK_SESSIONS);
+  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt)) && (!history.evaluatedAt || !Number.isFinite(Date.parse(history.evaluatedAt)) || Date.parse(s.completedAt) <= Date.parse(history.evaluatedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const movementDebt: MovementPatternDebt = {};
 
@@ -445,7 +469,7 @@ export function calculateMovementDebt(
   }
 
   for (const pattern of requiredPatterns) {
-    const stale = stalenessDebt(pattern, exposure.lastPatternAt);
+    const stale = stalenessDebt(pattern, exposure.lastPatternAt, history.evaluatedAt && Number.isFinite(Date.parse(history.evaluatedAt)) ? Date.parse(history.evaluatedAt) : sessions.length ? Date.parse(sessions[0].completedAt) : Date.now());
     if (stale > 0) addDebt(movementDebt, pattern, stale);
   }
 
@@ -508,9 +532,17 @@ export function calculateQualityDebt(
   history: SessionHistorySummary,
   movementDebt: MovementPatternDebt
 ): QualityDebt {
-  const sessions = history.completedSessions.slice(0, LOOKBACK_SESSIONS);
+  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt)) && (!history.evaluatedAt || !Number.isFinite(Date.parse(history.evaluatedAt)) || Date.parse(s.completedAt) <= Date.parse(history.evaluatedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const qualityDebt: QualityDebt = {};
+  if (sessions.length > 0) {
+    for (const quality of ["strength", "power", "endurance", "mobility"] as const) {
+      const last = exposure.lastQualityAt[quality];
+      const reference = history.evaluatedAt && Number.isFinite(Date.parse(history.evaluatedAt)) ? Date.parse(history.evaluatedAt) : Date.parse(sessions[0].completedAt);
+      if (!last) addQualityDebt(qualityDebt, quality, 20);
+      else addQualityDebt(qualityDebt, quality, clamp((daysSince(last, reference) - STALENESS_DAYS_THRESHOLD) * 3, 0, 35));
+    }
+  }
 
   for (const missed of history.missedSessions ?? []) {
     for (const quality of INTENT_QUALITY_MAP[missed.objectiveIntent] ?? []) {
@@ -519,7 +551,7 @@ export function calculateQualityDebt(
   }
 
   for (const result of sessions) {
-    if (result.summary.completionRate < 0.5) {
+    if (missionCompletionRate(result) < 0.5) {
       const objective = result.objectiveId;
       if (objective.toLowerCase().includes("lower")) {
         addQualityDebt(qualityDebt, "strength", 15);
@@ -528,7 +560,7 @@ export function calculateQualityDebt(
         addQualityDebt(qualityDebt, "power", 15);
       }
     }
-    if (result.summary.completionRate < 0.7 && result.summary.completionRate >= 0.4) {
+    if (missionCompletionRate(result) < 0.7 && missionCompletionRate(result) >= 0.4) {
       addQualityDebt(qualityDebt, "work_capacity", 8);
     }
   }
@@ -741,7 +773,7 @@ export function applyDebtToMovementPriority(
   const readiness = context.readiness.status;
 
   const adjusted = requirements.map((req) => {
-    let score = req.score;
+    const score = req.score;
     const pattern = canonicalPattern(req.pattern);
     let boost = debtBoostForPattern(pattern, snapshot);
 

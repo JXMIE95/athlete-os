@@ -71,15 +71,20 @@ describe("schedule adjustment", () => {
     const progress = makeProgress({
       sessionHistory: [
         {
+          id: "lower-force-result",
+          objectiveName: "Lower Force",
+          setLogs: {},
+          summary: { totalSets: 1, completedSets: 1, missedSets: 0, completionRate: 1 },
           objectiveId: "lower-force",
           completedAt: monday.toISOString(),
           session: {
+            id: "lower-force", week: 1, day: monday.getDay(), focus: ["strength"],
             title: "Lower Force",
             mission: "Lower Force",
             duration: 60,
             exercises: [],
           },
-          readinessScore: 80,
+          readinessStatus: "green",
         },
       ],
     });
@@ -134,15 +139,20 @@ describe("schedule adjustment", () => {
     const progress = makeProgress({
       sessionHistory: [
         {
+          id: "lower-force-result",
+          objectiveName: "Lower Force",
+          setLogs: {},
+          summary: { totalSets: 1, completedSets: 1, missedSets: 0, completionRate: 1 },
           objectiveId: "lower-force",
           completedAt: wednesday.toISOString(),
           session: {
+            id: "lower-force", week: 1, day: wednesday.getDay(), focus: ["strength"],
             title: "Lower Body Force",
             mission: "Lower Body Force",
             duration: 60,
             exercises: [],
           },
-          readinessScore: 82,
+          readinessStatus: "green",
         },
       ],
     });

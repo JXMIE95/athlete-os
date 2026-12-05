@@ -41,7 +41,10 @@ export function mostRecentTrainingSession(
   now = new Date()
 ): CompletedSessionResult | undefined {
   return [...history]
-    .filter((entry) => entry.objectiveId !== "recovery-movement")
+    .filter((entry) => {
+      const at = Date.parse(entry.completedAt);
+      return entry.objectiveId !== "recovery-movement" && Number.isFinite(at) && at <= now.getTime();
+    })
     .sort(
       (a, b) =>
         new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()

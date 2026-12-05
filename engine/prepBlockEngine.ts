@@ -1,6 +1,6 @@
-import { EXERCISES } from "../data/exerciseLibrary";
+import { listedExerciseLookup } from "./exerciseLimits";
 import type { Athlete } from "../types/athlete";
-import type { Exercise, Equipment } from "../types/exercise";
+import type { Exercise } from "../types/exercise";
 import type { MovementPattern } from "../types/movement";
 import type { Prescription } from "../types/prescription";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -10,7 +10,7 @@ import type { ReadinessReport } from "./readiness";
 
 type PrepSlot = {
   phase: SessionPhase;
-  exerciseId: string;
+  exercise: Exercise;
   rationale: string;
 };
 
@@ -71,12 +71,6 @@ const DEFAULT_ACTIVATE = ["hip-cars", "band-pull-apart", "glute-bridge"];
 const DEFAULT_MOBILIZE = ["worlds-greatest-stretch", "cat-cow", "ankle-cars"];
 const RAISE_OPTIONS = ["movement-prep", "march-skip", "breathing-ladder-warmup"];
 
-function hasEquipment(exercise: Exercise, available: Equipment[]): boolean {
-  if (exercise.equipment.includes("bodyweight")) return true;
-  if (exercise.equipment.includes("none")) return true;
-  return exercise.equipment.some((item) => available.includes(item));
-}
-
 function prepPrescription(
   exercise: Exercise,
   phase: SessionPhase,
@@ -113,21 +107,6 @@ function prepPrescription(
         : "Mobilize — quality ROM, no forcing.",
     estimatedMinutes: 3,
   };
-}
-
-function pickAvailable(
-  ids: string[],
-  athlete: Athlete,
-  used: Set<string>
-): Exercise | null {
-  for (const id of ids) {
-    if (used.has(id)) continue;
-    const exercise = EXERCISES[id];
-    if (!exercise) continue;
-    if (!hasEquipment(exercise, athlete.equipmentAccess)) continue;
-    return exercise;
-  }
-  return null;
 }
 
 function drillCount(readiness: ReadinessReport["status"]): {
@@ -178,11 +157,13 @@ export function buildUniversalPrepBlock({
   const counts = drillCount(readiness.status);
   const pool = buildPatternPool(primaryPatterns);
 
-  const raise = pickAvailable(RAISE_OPTIONS, athlete, used);
+  const lookup = listedExerciseLookup(athlete, state, readiness);
+  const available = (id: string) => used.has(id) ? undefined : lookup(id);
+  const raise = RAISE_OPTIONS.map(available).find(exercise => !!exercise);
   if (raise) {
     slots.push({
       phase: "raise",
-      exerciseId: raise.id,
+      exercise: raise,
       rationale: "Raise body temperature and pulse before loading.",
     });
     used.add(raise.id);
@@ -191,11 +172,11 @@ export function buildUniversalPrepBlock({
   let activateAdded = 0;
   for (const id of pool.activate) {
     if (activateAdded >= counts.activate) break;
-    const exercise = pickAvailable([id], athlete, used);
+    const exercise = available(id);
     if (!exercise) continue;
     slots.push({
       phase: "activate",
-      exerciseId: exercise.id,
+      exercise,
       rationale: `Activate ${exercise.movementPattern} pattern for today's work.`,
     });
     used.add(exercise.id);
@@ -205,11 +186,11 @@ export function buildUniversalPrepBlock({
   let mobilizeAdded = 0;
   for (const id of pool.mobilize) {
     if (mobilizeAdded >= counts.mobilize) break;
-    const exercise = pickAvailable([id], athlete, used);
+    const exercise = available(id);
     if (!exercise) continue;
     slots.push({
       phase: "mobilize",
-      exerciseId: exercise.id,
+      exercise,
       rationale: `Open ROM for ${exercise.movementPattern} before training.`,
     });
     used.add(exercise.id);
@@ -239,13 +220,14 @@ export function buildUniversalPrepBlock({
   }
 
   const exercises: SessionExercise[] = slots.map((slot) => {
-    const exercise = EXERCISES[slot.exerciseId]!;
+    const exercise = slot.exercise;
     return {
       id: `${exercise.id}-prep-${slot.phase}`,
       exercise,
       prescription: prepPrescription(exercise, slot.phase, readiness.status),
       selectionReason: slot.rationale,
       sessionPhase: slot.phase,
+      preparation: true,
     };
   });
 

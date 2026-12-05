@@ -66,6 +66,8 @@ export type SessionHistorySummary = {
   missedSessions?: MissedSessionRecord[];
   persistedDebt?: TrainingDebt[];
   weekNumber?: number;
+  /** Explicit evaluation time for live decisions and historical replay. */
+  evaluatedAt?: string;
 };
 
 export type MovementPatternDebt = Partial<Record<MovementPattern, number>>;

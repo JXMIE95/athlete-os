@@ -23,10 +23,12 @@ const CHECK_IN_KEY = "athlete-check-in";
 const SESSION_KEY = "athlete-session";
 const DECISION_KEY = "athlete-decision";
 const SET_LOGS_KEY = "athlete-set-logs";
+const WORKOUT_STATE_KEY = "athlete-workout-check-in";
 
 export type StoredWorkout = {
   session: TrainingSession;
   decision: CoachDecision;
+  state?: AthleteState;
 };
 
 export function createDefaultPainState(): Record<PainArea, PainStatus> {
@@ -59,8 +61,13 @@ export function loadCheckIn(): AthleteState | null {
 
 export function saveWorkout(workout: StoredWorkout): void {
   if (typeof window === "undefined") return;
+  clearSetLogs();
+  sessionStorage.removeItem('athlete-result-id');
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(workout.session));
   sessionStorage.setItem(DECISION_KEY, JSON.stringify(workout.decision));
+  const state = workout.state ?? loadCheckIn();
+  if (state) sessionStorage.setItem(WORKOUT_STATE_KEY, JSON.stringify(state));
+  else sessionStorage.removeItem(WORKOUT_STATE_KEY);
 }
 
 export function loadWorkout(): StoredWorkout | null {
@@ -73,16 +80,26 @@ export function loadWorkout(): StoredWorkout | null {
     return {
       session: JSON.parse(sessionRaw) as TrainingSession,
       decision: JSON.parse(decisionRaw) as CoachDecision,
+      state: loadWorkoutCheckIn(),
     };
   } catch {
     return null;
   }
 }
 
+function loadWorkoutCheckIn(): AthleteState | undefined {
+  const raw = sessionStorage.getItem(WORKOUT_STATE_KEY);
+  if (!raw) return undefined;
+  try { return JSON.parse(raw) as AthleteState; }
+  catch { return undefined; }
+}
+
 export function clearWorkout(): void {
   if (typeof window === "undefined") return;
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(DECISION_KEY);
+  sessionStorage.removeItem(WORKOUT_STATE_KEY);
+  sessionStorage.removeItem('athlete-result-id');
 }
 
 export function updateStoredSession(session: TrainingSession): void {
@@ -141,16 +158,18 @@ export function useCheckInState() {
 export function useAthleteProgress() {
   const [progress, setProgress] = useState<AthleteProgress>(createInitialProgress);
   const [hydrated, setHydrated] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
     loadAthleteProgress()
       .then((next) => {
-        if (!cancelled) setProgress(next);
+        if (!cancelled) { setProgress(next); setHydrated(true); }
       })
-      .finally(() => {
-        if (!cancelled) setHydrated(true);
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(true);
+        console.error('Unable to hydrate athlete data', error);
       });
 
     return () => {
@@ -164,26 +183,28 @@ export function useAthleteProgress() {
   }, []);
 
   const updateProgress = useCallback(async (next: AthleteProgress) => {
-    setProgress(next);
     await saveAthleteProgress(next);
+    setProgress(next);
   }, []);
 
-  return { progress, hydrated, refreshProgress, updateProgress };
+  return { progress, hydrated, loadError, refreshProgress, updateProgress };
 }
 
 export function useAthlete() {
   const [athlete, setAthlete] = useState<Athlete | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
     loadAthlete()
       .then((next) => {
-        if (!cancelled) setAthlete(next);
+        if (!cancelled) { setAthlete(next); setHydrated(true); }
       })
-      .finally(() => {
-        if (!cancelled) setHydrated(true);
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(true);
+        console.error("Unable to hydrate athlete profile", error);
       });
 
     return () => {
@@ -197,35 +218,62 @@ export function useAthlete() {
   }, []);
 
   const updateAthlete = useCallback(async (next: Athlete) => {
-    setAthlete(next);
     await saveAthlete(next);
+    setAthlete(next);
   }, []);
 
-  return { athlete, hydrated, refreshAthlete, updateAthlete };
+  return { athlete, hydrated, loadError, refreshAthlete, updateAthlete };
 }
 
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
+    let cancelled = false;
+    let identityVersion = 0;
 
-    supabase.auth.getUser().then(({ data: { user: currentUser } }) => {
+    function applyIdentity(currentUser: User | null) {
+      const nextOwner = currentUser?.id ?? "guest";
+      const previousOwner = sessionStorage.getItem("athlete-draft-owner");
+      if (previousOwner !== nextOwner) {
+        clearSessionDrafts();
+        sessionStorage.setItem("athlete-draft-owner", nextOwner);
+      }
       setUser(currentUser);
+      setLoadError(false);
       setHydrated(true);
+    }
+
+    const initialVersion = identityVersion;
+    supabase.auth.getUser().then(({ data: { user: currentUser }, error }) => {
+      if (cancelled || identityVersion !== initialVersion) return;
+      if (error && error.name !== "AuthSessionMissingError") {
+        setLoadError(true);
+        return;
+      }
+      applyIdentity(currentUser);
+    }).catch(() => {
+      if (!cancelled && identityVersion === initialVersion) setLoadError(true);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled || event === "INITIAL_SESSION") return;
+      identityVersion++;
+      applyIdentity(session?.user ?? null);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  return { user, hydrated };
+  return { user, hydrated, loadError };
 }
 
 export function getProgressSnapshot(): AthleteProgress {

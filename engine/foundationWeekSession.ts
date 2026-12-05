@@ -1,4 +1,4 @@
-import { EXERCISES } from "../data/exerciseLibrary";
+import { findExerciseById } from "../data/exerciseLibrary";
 import type { Athlete } from "../types/athlete";
 import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
 import type { Exercise, ExerciseCategory } from "../types/exercise";
@@ -6,18 +6,20 @@ import type { TrainingIntent } from "../types/intent";
 import type { AthleticQuality, BlueprintId, MovementRequirement } from "../types/movement";
 import type { TrainingObjective } from "../types/objectives";
 import type { PrescriptionSlot } from "../types/prescription";
-import type { SessionExercise } from "../types/sessionExercise";
+import type { SessionPhase } from "../types/sessionPhase";
 import type { AthleteState } from "../types/state";
 import type { ExercisePerformanceRecord } from "../types/sessionResult";
 import type { StarterExerciseSlot } from "../types/onboarding";
 import type { TrainingSession } from "../types/session";
+import { shouldUseFoundationWeek } from "./foundationWeekProgress";
 import { calculateReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleFoundationSessionExercises } from "./sessionAssembly";
 import { buildPainActivationBlock } from "./painAdaptation";
+import { listedExerciseLookup } from "./exerciseLimits";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
-import { estimateSessionMinutes } from "./sessionDensity";
+import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
 
 const PHASE_ORDER: Record<StarterExerciseSlot["phase"], number> = {
   prep: 0,
@@ -80,6 +82,7 @@ export type FoundationWeekSessionInput = {
   mission: TrainingObjective;
   onboarding: AthleteOnboardingSnapshot;
   sessionsCompleted: number;
+  readinessOverride?: ReturnType<typeof calculateReadiness>;
   blueprintId: BlueprintId;
   exercisePerformance?: Record<string, ExercisePerformanceRecord>;
 };
@@ -89,14 +92,6 @@ export type FoundationWeekSessionOutput = {
   reasons: string[];
   usedFoundationPath: boolean;
 };
-
-export function shouldUseFoundationWeek(
-  onboarding: AthleteOnboardingSnapshot | undefined,
-  sessionsCompleted: number
-): boolean {
-  if (!onboarding?.foundationWeekActive) return false;
-  return sessionsCompleted < onboarding.starterProgram.totalSessions;
-}
 
 export function buildFoundationWeekSession(
   input: FoundationWeekSessionInput
@@ -115,17 +110,18 @@ export function buildFoundationWeekSession(
 
   if (daySlots.length === 0) return null;
 
-  const readiness = calculateReadiness(state);
+  const readiness = input.readinessOverride ?? calculateReadiness(state);
   const reasons: string[] = [
     `Foundation Week active — Day ${foundationDay} of ${onboarding.starterProgram.totalSessions}.`,
     onboarding.starterProgram.title,
   ];
 
+  const lookup = listedExerciseLookup(athlete, state, readiness, true);
   const slots: PrescriptionSlot[] = [];
-  const foundationIds = new Set<string>();
+  const phases = new Map<string, SessionPhase>();
 
   for (const slot of daySlots) {
-    const exercise = EXERCISES[slot.exerciseId];
+    const exercise = findExerciseById(slot.exerciseId);
     if (!exercise) {
       reasons.push(`Skipped missing exercise: ${slot.exerciseId}.`);
       continue;
@@ -135,7 +131,14 @@ export function buildFoundationWeekSession(
       continue;
     }
 
-    foundationIds.add(exercise.id);
+    if (!lookup(exercise.id)) {
+      reasons.push(`Skipped ${exercise.name} — current safety or difficulty limits.`);
+      continue;
+    }
+    const phase = slot.phase === "prep"
+      ? (exercise.movementPattern === "locomotion" ? "raise" : "activate")
+      : slot.phase === "strength" ? "train" : slot.phase;
+    phases.set(exercise.id, phase);
     slots.push({
       exercise,
       requirement: buildRequirement(slot, exercise, athlete),
@@ -157,11 +160,15 @@ export function buildFoundationWeekSession(
 
   reasons.push(...prescribed.prescriptionReasons);
 
-  const activation = buildPainActivationBlock({ state, athlete });
+  const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
   const assembled = assembleFoundationSessionExercises({
-    exercises: prescribed.exercises,
+    exercises: prescribed.exercises.map(entry => ({
+      ...entry,
+      foundationSlot: true,
+      sessionPhase: phases.get(entry.exercise.id),
+    })),
     athlete,
     state,
     readiness,
@@ -169,15 +176,15 @@ export function buildFoundationWeekSession(
     painActivation: activation.exercises,
   });
 
-  const exercises = enrichSessionExercises(assembled.exercises, {
-    foundationSlots: foundationIds,
+  let exercises = enrichSessionExercises(assembled.exercises, {
+    foundationSlots: new Set(phases.keys()),
   });
   reasons.push(...assembled.reasons);
 
-  const duration = Math.min(
-    state.availableMinutes,
-    estimateSessionMinutes(exercises)
-  );
+  const fitted = fitSessionToTimeBudget(exercises, state.availableMinutes);
+  exercises = fitted.exercises;
+  reasons.push(...fitted.reasons);
+  const duration = estimateSessionMinutes(exercises);
 
   return {
     usedFoundationPath: true,

@@ -1,11 +1,11 @@
-import { EXERCISES } from "../data/exerciseLibrary";
+import { listedExerciseLookup } from "./exerciseLimits";
+import { calculateReadiness, type ReadinessReport } from "./readiness";
 import type { Athlete } from "../types/athlete";
-import type { Equipment, Exercise } from "../types/exercise";
+import type { Exercise } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
 import type { AthleteState } from "../types/state";
 import { resolveExercise } from "./exerciseGraph";
-import { findExercises, type ExerciseSearchCriteria } from "./exerciseSearch";
-import { painContraindications } from "./painAdaptation";
+import { findExercises } from "./exerciseSearch";
 
 export type ExerciseSwapKind = "progression" | "regression" | "dislike";
 
@@ -24,39 +24,8 @@ type SwapSearchInput = {
   athlete: Athlete;
   excludeIds?: string[];
   learningProfile?: AthleteLearningProfile;
+  readiness?: ReadinessReport;
 };
-
-function hasEquipment(exercise: Exercise, available: Equipment[]): boolean {
-  if (exercise.equipment.includes("bodyweight")) return true;
-  if (exercise.equipment.includes("none")) return true;
-  return exercise.equipment.some((item) => available.includes(item));
-}
-
-function injuryContraindications(
-  athlete: Athlete
-): ExerciseSearchCriteria["excludeContraindications"] {
-  return athlete.injuries
-    .filter((injury) => injury.severity >= 6)
-    .map((injury) =>
-      injury.area === "lower_back" ? "lower_back" : injury.area
-    ) as ExerciseSearchCriteria["excludeContraindications"];
-}
-
-function isBlocked(
-  exercise: Exercise,
-  athlete: Athlete,
-  state: AthleteState
-): boolean {
-  const blocked = new Set([
-    ...painContraindications(state),
-    ...(injuryContraindications(athlete) ?? []),
-  ]);
-  return exercise.contraindications.some((item) => blocked.has(item));
-}
-
-function uniqueIds(ids: string[]): string[] {
-  return [...new Set(ids)];
-}
 
 function resolveListedExercises(
   ids: string[],
@@ -68,12 +37,13 @@ function resolveListedExercises(
     ...(input.learningProfile?.avoidedExercises ?? []),
   ]);
 
-  return ids
-    .map((id) => EXERCISES[id])
+  return [...new Set(ids)]
+    .map(listedExerciseLookup(input.athlete, input.state, input.readiness))
     .filter((exercise): exercise is Exercise => Boolean(exercise))
     .filter((exercise) => !exclude.has(exercise.id))
-    .filter((exercise) => hasEquipment(exercise, input.athlete.equipmentAccess))
-    .filter((exercise) => !isBlocked(exercise, input.athlete, input.state));
+    .filter(exercise => exercise.category === input.currentExercise.category && exercise.movementPattern === input.currentExercise.movementPattern)
+    .filter(exercise => !["develop_capacity", "improve_mobility", "restore_recovery"].includes(input.missionIntent) ||
+      (exercise.category !== "power" && !["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern)));
 }
 
 function intentOverlapScore(
@@ -95,22 +65,21 @@ function intentOverlapScore(
 export function findProgressionSwapOptions(
   input: SwapSearchInput
 ): ExerciseSwapOption[] {
+  const readiness = input.readiness ?? calculateReadiness(input.state);
+  if (readiness.status !== "green" || readiness.deloadRequired || input.state.deloadRequested ||
+      Object.values(input.state.pain).some(p => p.hasPain && p.severity >= 4)) return [];
   const graph = resolveExercise(input.currentExercise).graph;
   const listed = resolveListedExercises(
-    uniqueIds([
-      ...input.currentExercise.progressionOptions,
-      ...graph.progressionOptions,
-    ]),
+    [...input.currentExercise.progressionOptions, ...graph.progressionOptions],
     input
   );
 
   const harder = listed
-    .filter((exercise) => exercise.difficulty >= input.currentExercise.difficulty)
+    .filter((exercise) => exercise.difficulty === input.currentExercise.difficulty + 1)
+    .filter(exercise => !(input.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern)))
     .sort((a, b) => a.difficulty - b.difficulty);
 
-  const pool = harder.length > 0 ? harder : listed;
-
-  return pool.slice(0, 6).map((exercise) => ({
+  return harder.slice(0, 6).map((exercise) => ({
     exercise,
     label: exercise.name,
     hint: `Harder variation · difficulty ${exercise.difficulty}`,
@@ -122,10 +91,7 @@ export function findRegressionSwapOptions(
 ): ExerciseSwapOption[] {
   const graph = resolveExercise(input.currentExercise).graph;
   const listed = resolveListedExercises(
-    uniqueIds([
-      ...input.currentExercise.regressionOptions,
-      ...graph.regressionOptions,
-    ]),
+    [...input.currentExercise.regressionOptions, ...graph.regressionOptions],
     input
   );
 
@@ -133,9 +99,7 @@ export function findRegressionSwapOptions(
     .filter((exercise) => exercise.difficulty <= input.currentExercise.difficulty)
     .sort((a, b) => b.difficulty - a.difficulty);
 
-  const pool = easier.length > 0 ? easier : listed;
-
-  return pool.slice(0, 6).map((exercise) => ({
+  return easier.slice(0, 6).map((exercise) => ({
     exercise,
     label: exercise.name,
     hint: `Easier variation · difficulty ${exercise.difficulty}`,
@@ -146,35 +110,19 @@ export function findDislikeSwapOptions(
   input: SwapSearchInput
 ): ExerciseSwapOption[] {
   const graph = resolveExercise(input.currentExercise).graph;
-  const exclude = new Set([
-    input.currentExercise.id,
-    ...(input.excludeIds ?? []),
-  ]);
-
   const linkedIds = [
     ...input.currentExercise.alternatives,
     ...graph.alternatives,
   ];
 
-  const linked = resolveListedExercises(linkedIds, input);
-
   const searched = findExercises({
     intent: input.missionIntent,
     movementPattern: input.currentExercise.movementPattern,
     category: input.currentExercise.category,
-    availableEquipment: input.athlete.equipmentAccess,
-    excludeContraindications: [
-      ...painContraindications(input.state),
-      ...(injuryContraindications(input.athlete) ?? []),
-    ],
-  }).filter((exercise) => !exclude.has(exercise.id));
+  });
+  const matches = resolveListedExercises([...linkedIds, ...searched.map(exercise => exercise.id)], input);
 
-  const merged = new Map<string, Exercise>();
-  for (const exercise of [...linked, ...searched]) {
-    merged.set(exercise.id, exercise);
-  }
-
-  const ranked = [...merged.values()]
+  const ranked = matches
     .sort(
       (a, b) =>
         intentOverlapScore(b, input.currentExercise, input.missionIntent) -

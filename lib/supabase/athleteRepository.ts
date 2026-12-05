@@ -8,7 +8,11 @@ export async function getCurrentUserId(): Promise<string | null> {
   const supabase = createClient();
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
+  // A missing session is a legitimate guest state. Network or auth failures
+  // must never silently redirect signed-in writes into guest storage.
+  if (error && error.name !== "AuthSessionMissingError") throw error;
   return user?.id ?? null;
 }
 
@@ -102,4 +106,11 @@ export async function insertCheckIn(
   });
 
   if (error) throw error;
+}
+
+export async function saveCompletedSession(result: CompletedSessionResult, progress: AthleteProgress, expectedProgress: AthleteProgress): Promise<boolean> {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("save_completed_session", { p_result: result, p_progress: progress, p_expected_progress: expectedProgress });
+  if (error) throw error;
+  return data === true;
 }

@@ -132,35 +132,7 @@ export function findExerciseWithFallback(
     if (matches.length > 0) return { exercise: matches[0], relaxed };
   }
 
-  if (criteria.excludeContraindications?.length) {
-    relaxed.push("contraindications");
-    current = { ...current, excludeContraindications: undefined };
-    const matches = findExercises(current);
-    if (matches.length > 0) return { exercise: matches[0], relaxed };
-  }
-
-  if (criteria.maxJointStress) {
-    relaxed.push("joint stress");
-    current = { ...current, maxJointStress: undefined };
-    const matches = findExercises(current);
-    if (matches.length > 0) return { exercise: matches[0], relaxed };
-  }
-
-  if (criteria.maxDifficulty !== undefined) {
-    relaxed.push("difficulty");
-    current = { ...current, maxDifficulty: undefined };
-    const matches = findExercises(current);
-    if (matches.length > 0) return { exercise: matches[0], relaxed };
-  }
-
-  if (criteria.movementPattern) {
-    relaxed.push("movement-only");
-    const matches = findExercises({
-      movementPattern: criteria.movementPattern,
-      availableEquipment: criteria.availableEquipment,
-    });
-    if (matches.length > 0) return { exercise: matches[0], relaxed };
-  }
+  // Safety and equipment constraints remain mandatory in every fallback.
 
   return { exercise: undefined, relaxed };
 }

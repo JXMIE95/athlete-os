@@ -1,4 +1,4 @@
-import { EXERCISES } from "../data/exerciseLibrary";
+import { listedExerciseLookup } from "./exerciseLimits";
 import type { Athlete } from "../types/athlete";
 import type { Equipment, Exercise } from "../types/exercise";
 import type { TrainingObjective } from "../types/objectives";
@@ -8,10 +8,11 @@ import type { SessionPhase } from "../types/sessionPhase";
 import type { Prescription } from "../types/prescription";
 import type { CompletedSessionResult } from "../types/sessionResult";
 import type { AthleteState } from "../types/state";
-import { calculateReadiness } from "./readiness";
+import { calculateReadiness, type ReadinessReport } from "./readiness";
 import { enrichSessionExercises } from "./sessionCoaching";
-import { estimateSessionMinutes } from "./sessionDensity";
+import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
 import { getActivePainAreas } from "./painAdaptation";
+import { mostRecentTrainingSession } from "./sessionAdaptation";
 
 export const RECOVERY_OBJECTIVE_ID = "recovery-movement";
 
@@ -38,27 +39,10 @@ type RecoverySlot = {
   note: string;
 };
 
-function hasEquipment(exercise: Exercise, available: Equipment[]): boolean {
-  return exercise.equipment.some((item) => available.includes(item));
-}
-
-function pickExercise(
-  candidates: string[],
-  available: Equipment[],
-  used: Set<string>
-): Exercise | null {
-  for (const id of candidates) {
-    const exercise = EXERCISES[id];
-    if (!exercise || used.has(exercise.id)) continue;
-    if (hasEquipment(exercise, available)) return exercise;
-  }
-  return null;
-}
-
 function inferRecoveryFocus(
-  sessionHistory: CompletedSessionResult[]
+  sessionHistory: CompletedSessionResult[], now = new Date()
 ): RecoveryFocus {
-  const last = sessionHistory[0];
+  const last = mostRecentTrainingSession(sessionHistory, now);
   if (!last) return "full";
 
   if (last.objectiveId === "upper-strength") return "upper";
@@ -104,9 +88,9 @@ function locomotionSlot(
 function buildRecoverySlots(
   athlete: Athlete,
   state: AthleteState,
-  focus: RecoveryFocus
+  focus: RecoveryFocus,
+  readiness: ReadinessReport
 ): RecoverySlot[] {
-  const readiness = calculateReadiness(state);
   const slots: RecoverySlot[] = [
     {
       candidates: ["box-breathing-recovery", "box-breathing", "diaphragmatic-breathing"],
@@ -209,16 +193,22 @@ export function buildRecoveryDaySession({
   athlete,
   state,
   sessionHistory = [],
+  readiness = calculateReadiness(state),
+  evaluatedAt,
 }: {
   athlete: Athlete;
   state: AthleteState;
   sessionHistory?: CompletedSessionResult[];
+  readiness?: ReadinessReport;
+  evaluatedAt?: string;
 }): { session: TrainingSession; reasons: string[] } {
-  const readiness = calculateReadiness(state);
-  const focus = inferRecoveryFocus(sessionHistory);
-  const slots = buildRecoverySlots(athlete, state, focus);
+  const parsed = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
+  const now = Number.isFinite(parsed) ? new Date(parsed) : new Date();
+  const lookup = listedExerciseLookup(athlete, state, readiness);
+  const focus = inferRecoveryFocus(sessionHistory, now);
+  const slots = buildRecoverySlots(athlete, state, focus, readiness);
   const used = new Set<string>();
-  const exercises: SessionExercise[] = [];
+  let exercises: SessionExercise[] = [];
   const reasons: string[] = [
     "Recovery day — optional mobility and easy movement session.",
     `Readiness ${readiness.score}/100 (${readiness.status}).`,
@@ -231,14 +221,14 @@ export function buildRecoveryDaySession({
   }
 
   for (const slot of slots) {
-    const exercise = pickExercise(slot.candidates, athlete.equipmentAccess, used);
+    const exercise = slot.candidates.map(lookup).find(candidate => candidate && !used.has(candidate.id));
     if (!exercise) continue;
     used.add(exercise.id);
     exercises.push(toSessionExercise(exercise, slot));
   }
 
   if (exercises.length === 0) {
-    const fallback = EXERCISES["recovery-walk"] ?? EXERCISES["box-breathing-recovery"];
+    const fallback = lookup("recovery-walk") ?? lookup("box-breathing-recovery");
     if (fallback) {
       exercises.push(
         toSessionExercise(fallback, {
@@ -251,10 +241,10 @@ export function buildRecoveryDaySession({
     }
   }
 
-  const duration = Math.min(
-    35,
-    Math.max(15, estimateSessionMinutes(exercises))
-  );
+  const fitted = fitSessionToTimeBudget(exercises, Math.min(35, state.availableMinutes));
+  exercises = fitted.exercises;
+  reasons.push(...fitted.reasons);
+  const duration = estimateSessionMinutes(exercises);
 
   const focusLabel =
     focus === "lower"
@@ -265,9 +255,9 @@ export function buildRecoveryDaySession({
 
   return {
     session: {
-      id: `recovery-${new Date().toISOString().slice(0, 10)}`,
+      id: `recovery-${now.toISOString().slice(0, 10)}`,
       week: 0,
-      day: new Date().getDay(),
+      day: now.getDay(),
       title: `${athlete.name}'s Recovery Movement`,
       mission:
         "Optional recovery day — breathe, mobilise, and move easy. This does not count toward weekly training missions.",
@@ -277,6 +267,7 @@ export function buildRecoveryDaySession({
       sessionIntro: `Recovery day on your schedule. This ${duration}-minute optional session focuses on ${focusLabel}, easy locomotion, and nervous system downshift. It will not advance or complete weekly missions.`,
       prepFocus: "Breath-led movement — stay submaximal throughout.",
       isRecoverySession: true,
+      isDeloadSession: readiness.deloadRequired === true,
     },
     reasons,
   };
