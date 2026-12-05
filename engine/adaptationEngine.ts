@@ -571,12 +571,13 @@ export function calculateAdaptation(
     sessionsSinceExposure: 0,
   };
 
-  const progressionFlags = calculateProgression({
+  const allowProgression = !input.result.session.isDeloadSession && !input.result.session.isRecoverySession && readinessStatus === "green" && pain < 4;
+  const progressionFlags = allowProgression ? calculateProgression({
     exerciseOutcomes,
     adaptation: updated,
     completionRate: workSummary.completionRate,
     averageRPE: workSummary.averageRPE,
-  });
+  }) : [];
   const regressionFlags = calculateRegression({
     exerciseOutcomes,
     adaptation: updated,
@@ -588,7 +589,7 @@ export function calculateAdaptation(
   updated.progressionFlags = progressionFlags;
   updated.regressionFlags = regressionFlags;
 
-  if (workSummary.completionRate >= 0.75 && (workSummary.averageRPE ?? 10) <= 7.5) {
+  if (allowProgression && workSummary.completionRate >= 0.75 && (workSummary.averageRPE ?? 10) <= 7.5) {
     updated.consecutiveStrongSessions = previous.consecutiveStrongSessions + 1;
     updated.consecutiveWeakSessions = 0;
     updated.blueprintProgress = clamp(
@@ -596,7 +597,7 @@ export function calculateAdaptation(
       0,
       MAX_SCORE
     );
-  } else if (workSummary.completionRate < 0.5) {
+  } else if (!input.result.session.isDeloadSession && !input.result.session.isRecoverySession && workSummary.completionRate < 0.5) {
     updated.consecutiveWeakSessions = previous.consecutiveWeakSessions + 1;
     updated.consecutiveStrongSessions = 0;
     updated.blueprintProgress = clamp(previous.blueprintProgress - 2, 0, MAX_SCORE);
