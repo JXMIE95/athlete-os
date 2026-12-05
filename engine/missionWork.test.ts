@@ -5,7 +5,7 @@ import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { findExerciseById } from "../data/exerciseLibrary";
 import { calculateFatigue, calculateSessionFatigueLoad } from "./adaptationEngine";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
-import { summarizeMissionWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
+import { summarizeMissionWork, summarizeDeliveredWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { TrainingSession } from "../types/session";
 import type { SetLog, SessionSetLogs } from "../types/setLog";
@@ -103,5 +103,22 @@ describe("fatigue and evidence integrity", () => {
     const next = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }).progress;
     expect(next.adaptation?.progressionFlags).toEqual([]);
     expect(next.adaptation?.consecutiveStrongSessions).toBe(0);
+  });
+});
+
+describe("delivered training dose", () => {
+  it("weights timed aerobic work by duration and excludes missed and duplicate sets", () => {
+    const workout = session([
+      entry("strength", { prescription: { sets: 4, estimatedMinutes: 12, targetRPE: 7 } }),
+      entry("aerobic", { prescription: { duration: "20 min", estimatedMinutes: 20, targetRPE: 4 } }),
+    ]);
+    const logs = {
+      strength: [{ ...log(1), actualRPE: 8 }, { ...log(1), actualRPE: 8 }, log(2, 40, "missed"), log(9)],
+      aerobic: [{ ...log(1), actualRPE: 4 }],
+    };
+    const delivered = summarizeDeliveredWork(workout, logs);
+    expect(delivered.estimatedCompletedMinutes).toBe(23);
+    expect(delivered.timeWeightedRPE).toBeCloseTo((3 * 8 + 20 * 4) / 23);
+    expect(summarizeDeliveredWork(workout, {})).toEqual({ estimatedCompletedMinutes: 0, timeWeightedRPE: undefined });
   });
 });
