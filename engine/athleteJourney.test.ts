@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
+import { ensureWeeklyObjectives } from "./objectivePlanner";
 import { buildDecision } from "./decisionEngine";
 import { buildSession } from "./sessionBuilder";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
@@ -33,7 +34,6 @@ describe("Longitudinal athlete journeys", () => {
     let redDays = 0;
     let consecutiveRedSessions = 0;
     for (let week = 0; week < weeks; week++) {
-      progress.objectives = structuredClone(WEEKLY_OBJECTIVES);
       for (let day = 0; day < 3; day++) {
         if (scenario === "interrupted training" && (week % 4 === 0 || (week + day) % 5 === 0)) continue;
         const state = structuredClone(TODAY_STATE);
@@ -51,6 +51,7 @@ describe("Longitudinal athlete journeys", () => {
           state.soreness = 8;
         }
         const completedAt = new Date(Date.UTC(2026, 0, 5 + week * 7 + day * 2)).toISOString();
+        progress = ensureWeeklyObjectives(progress, athlete, new Date(completedAt)).progress;
         const readiness = calculateReadiness(state, {
           sessionsLast7Days: progress.sessionHistory.filter(s => Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000).length,
           lowerBodySessionsLast3: progress.sessionHistory.slice(0, 3).filter(s => s.objectiveId === "lower-force").length,
@@ -91,7 +92,7 @@ describe("Longitudinal athlete journeys", () => {
           }));
         }
         const result = { id: `journey-${week}-${day}`, completedAt, objectiveId: mission.id,
-          objectiveName: mission.name, session, setLogs, summary: summarizeSession(session, setLogs) };
+          objectiveName: mission.name, readinessStatus: readiness.status, session, setLogs, summary: summarizeSession(session, setLogs) };
         expect(result.summary.completionRate).toBeGreaterThanOrEqual(0);
         expect(result.summary.completionRate).toBeLessThanOrEqual(1);
         progress = processSessionCompletion(progress, result, { athlete, state }).progress;
