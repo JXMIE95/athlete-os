@@ -217,7 +217,7 @@ export function buildSession({
   const sessionBlueprint = resolvedBlueprint.blueprint;
   const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt);
   if (mission.id === "recovery-movement") {
-    const recovery = buildRecoveryDaySession({ athlete, state, sessionHistory, readiness });
+    const recovery = buildRecoveryDaySession({ athlete, state, sessionHistory, readiness, evaluatedAt });
     return { ...recovery, session: { ...recovery.session, isDeloadSession: readiness.deloadRequired === true } };
   }
   const blueprintAssignment = selectTrainingBlueprint(
