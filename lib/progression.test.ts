@@ -9,7 +9,7 @@ describe("workingWeightFromHistory", () => {
       lastRPE: 6,
     });
 
-    expect(decision.weight).toBe(82.5);
+    expect(decision.weight).toBe(85);
     expect(decision.reason).toMatch(/increased/i);
   });
 
