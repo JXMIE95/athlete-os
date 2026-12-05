@@ -209,6 +209,7 @@ export function Dashboard() {
     });
 
     return buildSession({
+      evaluatedAt: new Date().toISOString(),
       athlete: athlete ?? DEFAULT_ATHLETE,
       state,
       mission: decision.chosenObjective,
