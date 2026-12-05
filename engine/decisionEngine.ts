@@ -230,7 +230,9 @@ export function buildScheduledDecision({
 }): CoachDecision {
   const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, recentHardSessions, consecutiveRedSessions });
 
-  if (scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
+  const recoveryRequired = recentHardSessions >= 3 || (base.readiness.status === "red" && consecutiveRedSessions >= 1);
+  const recoveryIntent = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(scheduledObjective.intent);
+  if ((recoveryRequired && !recoveryIntent) || scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
       ((base.readiness.status === "red" || recentHardSessions >= 3) && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
     return { ...base, reasons: [`${scheduledObjective.name} deferred — current objective status or recovery takes priority.`, ...base.reasons] };
   }
