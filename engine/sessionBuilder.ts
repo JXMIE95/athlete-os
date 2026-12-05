@@ -33,6 +33,7 @@ import type { PrescriptionSlot } from "../types/prescription";
 import {
   estimateSessionMinutes,
   fillSessionToTimeBudget,
+  fitSessionToTimeBudget,
 } from "./sessionDensity";
 import {
   calculateTrainingDebt,
@@ -481,7 +482,7 @@ export function buildSession({
         if (estimated >= targetMinutes) break;
         if (usedIds.has(entry.exercise.id)) continue;
         if (estimated + (entry.prescription.estimatedMinutes ?? 5) > state.availableMinutes) continue;
-        exercises.push(entry);
+        exercises.push({ ...entry, slotPriority: "filler" });
         usedIds.add(entry.exercise.id);
         estimated += entry.prescription.estimatedMinutes ?? 5;
       }
@@ -524,10 +525,10 @@ export function buildSession({
   exercises = enrichSessionExercises(assembled.exercises);
   reasons.push(...assembled.reasons);
 
-  const sessionMinutes = Math.min(
-    state.availableMinutes,
-    estimateSessionMinutes(exercises)
-  );
+  const fitted = fitSessionToTimeBudget(exercises, state.availableMinutes);
+  exercises = fitted.exercises;
+  reasons.push(...fitted.reasons);
+  const sessionMinutes = estimateSessionMinutes(exercises);
 
   reasons.push(
     `Session built for ${state.availableMinutes} available minutes.`,
