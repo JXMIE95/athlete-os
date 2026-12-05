@@ -228,31 +228,52 @@ export function useAthlete() {
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
+    let cancelled = false;
+    let identityVersion = 0;
 
-    supabase.auth.getUser().then(({ data: { user: currentUser } }) => {
+    function applyIdentity(currentUser: User | null) {
+      const nextOwner = currentUser?.id ?? "guest";
+      const previousOwner = sessionStorage.getItem("athlete-draft-owner");
+      if (previousOwner !== nextOwner) {
+        clearSessionDrafts();
+        sessionStorage.setItem("athlete-draft-owner", nextOwner);
+      }
       setUser(currentUser);
+      setLoadError(false);
       setHydrated(true);
+    }
+
+    const initialVersion = identityVersion;
+    supabase.auth.getUser().then(({ data: { user: currentUser }, error }) => {
+      if (cancelled || identityVersion !== initialVersion) return;
+      if (error && error.name !== "AuthSessionMissingError") {
+        setLoadError(true);
+        return;
+      }
+      applyIdentity(currentUser);
+    }).catch(() => {
+      if (!cancelled && identityVersion === initialVersion) setLoadError(true);
     });
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      const nextOwner = session?.user.id ?? 'guest';
-      const previousOwner = sessionStorage.getItem('athlete-draft-owner');
-      if (previousOwner !== nextOwner) {
-        clearSessionDrafts();
-        sessionStorage.setItem('athlete-draft-owner', nextOwner);
-      }
-      setUser(session?.user ?? null);
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled || event === "INITIAL_SESSION") return;
+      identityVersion++;
+      applyIdentity(session?.user ?? null);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  return { user, hydrated };
+  return { user, hydrated, loadError };
 }
 
 export function getProgressSnapshot(): AthleteProgress {
