@@ -99,8 +99,8 @@ export function explosiveRestriction(
   const pattern = exercise.movementPattern;
   const painAt = (area: keyof AthleteState["pain"]) =>
     state.pain[area].hasPain && state.pain[area].severity >= 4;
-  if (readiness.status === "red" &&
-      (graph.prescriptionCategory === "power" || pattern === "sprint" || pattern === "jump")) {
+  if ((readiness.status === "red" || readiness.deloadRequired || state.deloadRequested) &&
+      (graph.prescriptionCategory === "power" || ["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(pattern))) {
     return "explosive work deferred for recovery";
   }
   if ((pattern === "jump" || pattern === "sprint") && (painAt("knee") || painAt("ankle"))) {
