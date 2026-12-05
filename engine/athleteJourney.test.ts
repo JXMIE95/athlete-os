@@ -31,6 +31,7 @@ describe("Longitudinal athlete journeys", () => {
     const exposure: Record<string, number> = {};
     const missionCounts: Record<string, number> = {};
     let redDays = 0;
+    let consecutiveRedSessions = 0;
     for (let week = 0; week < weeks; week++) {
       progress.objectives = structuredClone(WEEKLY_OBJECTIVES);
       for (let day = 0; day < 3; day++) {
@@ -56,7 +57,14 @@ describe("Longitudinal athlete journeys", () => {
           fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
         });
         if (readiness.status === "red") redDays++;
-        const decision = buildDecision({ athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, readinessOverride: readiness });
+        const recentHardSessions = progress.sessionHistory.filter(s =>
+          Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000 &&
+          WEEKLY_OBJECTIVES.some(o => o.id === s.objectiveId && o.fatigueCost >= 65)).length;
+        const decision = buildDecision({ athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, readinessOverride: readiness, recentHardSessions, consecutiveRedSessions });
+        if (recentHardSessions >= 3 || (readiness.status === "red" && consecutiveRedSessions >= 1)) {
+          expect(["develop_capacity", "improve_mobility", "restore_recovery"]).toContain(decision.chosenObjective.intent);
+        }
+        consecutiveRedSessions = readiness.status === "red" ? consecutiveRedSessions + 1 : 0;
         const mission = decision.chosenObjective;
         const { session } = buildSession({ athlete, state, mission, objectives: progress.objectives,
           exercisePerformance: progress.exercisePerformance, sessionHistory: progress.sessionHistory,
