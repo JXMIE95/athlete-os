@@ -187,7 +187,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-021 | Fatigue Score Metadata Usage | Unverified | — |
 | FM-022 | Recovery Score Tiebreak | Unverified | — |
 | FM-023 | Motivation Low Minor Penalty | Unverified | — |
-| FM-024 | Cumulative Red Two Days Deload | Unverified | — |
+| FM-024 | Cumulative Red Two Days Deload | Partial | decisionEngine.ts recovery gate; athleteJourney.test.ts consecutive red sessions (not calendar days) |
 | FM-025 | Green Two Days Progression Allowed | Unverified | — |
 | FM-026 | Pain Moderate Volume Cut | Unverified | — |
 | FM-027 | Severe Pain No High Joint Stress | Unverified | — |
@@ -196,7 +196,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-030 | Athlete Fatigue Cost Objective Weighting | Unverified | — |
 | FM-031 | No Cramming Missed Volume | Unverified | — |
 | FM-032 | Missed Session Accessory Drop | Unverified | — |
-| FM-033 | Weekly Hard Session Cap | Unverified | — |
+| FM-033 | Weekly Hard Session Cap | Partial | decisionEngine.ts hard-session recovery gate; athleteJourney.test.ts seven-day fatigue-cost count |
 | FM-034 | Soreness High Eccentric Limit | Unverified | — |
 | FM-035 | Readiness Calculated Not Entered | Unverified | — |
 | CD-001 | Conditioning Owns Capacity Mission | Unverified | — |
@@ -254,11 +254,11 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PW-003 | Velocity Intent Note | Unverified | — |
 | PW-004 | Stop When Output Drops | Unverified | — |
 | PW-005 | Power Requires Green Or Amber | Unverified | — |
-| PW-006 | Full Rest Power Sets | Unverified | — |
-| PW-007 | No Power Grind | Unverified | — |
+| PW-006 | Full Rest Power Sets | Partial | prescriptionEngine.ts final rest floor; powerRules.test.ts green/amber |
+| PW-007 | No Power Grind | Partial | prescriptionEngine.ts final RPE cap; powerRules.test.ts green/amber |
 | PW-008 | Throw Without Med Ball Substitute | Unverified | — |
 | PW-009 | Jump Joint Stress Caps | Unverified | — |
-| PW-010 | Red Omit Max Jump | Unverified | — |
+| PW-010 | Red Omit Max Jump | Partial | athleteJourney.test.ts excludes jump/sprint on red; maximal-jump coverage only |
 | PW-011 | Olympic Derivative Difficulty Cap | Unverified | — |
 | PW-012 | Power Progression Complexity Not Load | Unverified | — |
 | PW-013 | Med Ball Throw Intent | Unverified | — |
@@ -268,7 +268,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PW-017 | Power Mission Blueprint Minimum | Unverified | — |
 | PW-018 | Contrast Training Not Auto | Unverified | — |
 | PW-019 | Skill Power Locomotion | Unverified | — |
-| PW-020 | Power Set Cap Amber | Unverified | — |
+| PW-020 | Power Set Cap Amber | Partial | prescriptionEngine.ts amber set cap; powerRules.test.ts |
 | PW-021 | Shoulder Pain Throw Limit | Unverified | — |
 | PW-022 | Lower Back Pain Olympic Limit | Unverified | — |
 | PW-023 | Power Estimated Minutes Low | Unverified | — |
