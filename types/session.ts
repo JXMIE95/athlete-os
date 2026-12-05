@@ -25,6 +25,8 @@ export type TrainingSession = {
   sessionNarrative?: SessionNarrative;
   /** Optional recovery-day session — does not affect weekly mission progress. */
   isRecoverySession?: boolean;
+  /** A reduced-volume session is not evidence for overload progression. */
+  isDeloadSession?: boolean;
   /** Swaps made during the live session — fed into learning on completion. */
   exerciseSwaps?: ExerciseSwapRecord[];
 };
