@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateReadiness } from "./readiness";
+import { calculateReadiness, resolveDeloadReadiness } from "./readiness";
 import { TODAY_STATE } from "../data/state";
 
 describe("shared readiness", () => {
@@ -19,5 +19,15 @@ describe("shared readiness", () => {
     const state = {...TODAY_STATE, energy: 5};
     expect(calculateReadiness(state, {sessionsLast7Days: 5}).score)
       .toBeLessThan(calculateReadiness(state).score);
+  });
+});
+
+describe("accumulated fatigue recovery gate", () => {
+  it("requires a deload at the existing high-fatigue threshold, without falsely reporting consecutive red sessions", () => {
+    const readiness = calculateReadiness(TODAY_STATE, { accumulatedFatigue: 75 });
+    expect(readiness.deloadRequired).toBe(true);
+    expect(readiness.status).not.toBe("green");
+    expect(resolveDeloadReadiness(readiness, TODAY_STATE).limitingFactors).not.toContain("Consecutive red readiness — deload");
+    expect(calculateReadiness(TODAY_STATE, { accumulatedFatigue: 74 }).deloadRequired).not.toBe(true);
   });
 });
