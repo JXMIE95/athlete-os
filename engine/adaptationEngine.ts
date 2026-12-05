@@ -133,7 +133,9 @@ function analyzeExerciseOutcomes(
 
   for (const sessionExercise of result.session.exercises) {
     const expected = getSetCount(sessionExercise.prescription);
-    const logs = result.setLogs[sessionExercise.id] ?? [];
+    const logs = [...new Map((result.setLogs[sessionExercise.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()];
     const completedLogs = logs.filter((l) => l.quality !== "missed");
     const setsCompleted = completedLogs.length;
     const skipped = setsCompleted === 0;
@@ -141,7 +143,7 @@ function analyzeExerciseOutcomes(
 
     const rpeValues = completedLogs
       .map((l) => l.actualRPE)
-      .filter((v): v is number => v !== undefined);
+      .filter((v): v is number => v !== undefined && Number.isFinite(v) && v >= 0 && v <= 10);
     const averageRPE =
       rpeValues.length > 0
         ? rpeValues.reduce((a, b) => a + b, 0) / rpeValues.length
@@ -717,7 +719,7 @@ export function processCompletedSession(
   input: AdaptationSessionInput
 ): AdaptationOutcome {
   const { result, progress, athlete, state, blueprintId } = input;
-  const summary = result.summary ?? summarizeSession(result.session, result.setLogs);
+  const summary = summarizeSession(result.session, result.setLogs);
   const resultWithSummary = { ...result, summary };
 
   const objectivesUpdate = updateObjectivesAfterSession(
@@ -808,6 +810,7 @@ export function processCompletedSession(
   }
 
   const updatedProgress: AthleteProgress = {
+    ...progress,
     objectives: objectivesUpdate.objectives,
     trainingDebt,
     sessionHistory: [resultWithSummary, ...progress.sessionHistory].slice(0, 50),
