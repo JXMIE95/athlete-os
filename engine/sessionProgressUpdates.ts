@@ -70,7 +70,11 @@ export function updateExercisePerformanceFromSession(
       .map(log => [log.setNumber, log])).values()]
       .filter(log => log.quality !== "missed").sort((a,b) => a.setNumber - b.setNumber);
 
-    if (logs.length === 0) continue;
+    if (logs.length === 0) {
+      const id = sessionExercise.exercise.id;
+      if (next[id]) next[id] = { ...next[id], consecutiveUnderTarget: 0, consecutiveOverTarget: 0 };
+      continue;
+    }
 
     const lastSet = logs[logs.length - 1];
     const exerciseId = sessionExercise.exercise.id;
@@ -78,14 +82,16 @@ export function updateExercisePerformanceFromSession(
 
     const target = lastSet.targetRPE ?? sessionExercise.prescription.targetRPE;
     const actual = lastSet.actualRPE;
+    const validWeight = lastSet.actualWeight !== undefined && Number.isFinite(lastSet.actualWeight) && lastSet.actualWeight >= 0;
+    const validRpe = actual !== undefined && Number.isFinite(actual) && actual >= 0 && actual <= 10;
     const validEvidence = logs.length >= expected * 0.7 && target !== undefined && actual !== undefined &&
       Number.isFinite(actual) && actual >= 0 && actual <= 10;
     next[exerciseId] = {
       exerciseId,
-      lastWeight: lastSet.actualWeight ?? existing?.lastWeight,
+      lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
-      lastTargetRPE: lastSet.targetRPE ?? sessionExercise.prescription.targetRPE,
-      lastRPE: lastSet.actualRPE,
+      lastTargetRPE: validWeight && validRpe ? target : undefined,
+      lastRPE: validWeight && validRpe ? actual : undefined,
       lastCompletedAt: completedAt,
       sessionCount: (existing?.sessionCount ?? 0) + 1,
       consecutiveUnderTarget: validEvidence && actual! <= target! - 1 ? (existing?.consecutiveUnderTarget ?? 0) + 1 : 0,
