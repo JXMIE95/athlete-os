@@ -62,7 +62,7 @@ describe("Longitudinal athlete journeys", () => {
         const recentHardSessions = progress.sessionHistory.filter(s =>
           Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000 &&
           WEEKLY_OBJECTIVES.some(o => o.id === s.objectiveId && o.fatigueCost >= 65)).length;
-        const decision = buildDecision({ athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory, readinessOverride: readiness, recentHardSessions, consecutiveRedSessions });
+        const decision = buildDecision({ athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory, evaluatedAt: completedAt, readinessOverride: readiness, recentHardSessions, consecutiveRedSessions });
         if (recentHardSessions >= 3 || (readiness.status === "red" && consecutiveRedSessions >= 1)) {
           expect(["develop_capacity", "improve_mobility", "restore_recovery"]).toContain(decision.chosenObjective.intent);
         }
