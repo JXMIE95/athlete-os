@@ -18,7 +18,7 @@ import {
 import { prescribeExercise } from "../../engine/prescription";
 import { enrichSessionExercise } from "../../engine/sessionCoaching";
 import { calculateReadiness } from "../../engine/readiness";
-import { getSetCount } from "../../lib/sessionSets";
+import { getSetCount, firstUnloggedSet, countLoggedSets } from "../../lib/sessionSets";
 import {
   clearSetLogs,
   clearWorkout,
@@ -42,8 +42,8 @@ import { SetCard } from "../../components/session/SetCard";
 
 export default function SessionPage() {
   const router = useRouter();
-  const { athlete, hydrated: athleteHydrated } = useAthlete();
-  const { progress, hydrated: progressHydrated } = useAthleteProgress();
+  const { athlete, hydrated: athleteHydrated, loadError: athleteLoadError } = useAthlete();
+  const { progress, hydrated: progressHydrated, loadError: progressLoadError } = useAthleteProgress();
   const [session, setSession] = useState<TrainingSession | null>(null);
   const [decision, setDecision] = useState<CoachDecision | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -69,18 +69,11 @@ export default function SessionPage() {
     setDecision(workout.decision);
     const logs = loadSetLogs();
     setSetLogs(logs);
-    const nextExercise = workout.session.exercises.findIndex(ex => {
-      const count = getSetCount(ex.prescription);
-      return Array.from({ length: count }, (_, i) => i + 1).some(n => !(logs[ex.id] ?? []).some(log => log.setNumber === n));
-    });
-    const resumeIndex = nextExercise < 0 ? Math.max(0, workout.session.exercises.length - 1) : nextExercise;
+    const position = firstUnloggedSet(workout.session.exercises, logs);
+    const resumeIndex = position?.exerciseIndex ?? Math.max(0, workout.session.exercises.length - 1);
     const resumeExercise = workout.session.exercises[resumeIndex];
-    if (resumeExercise) {
-      const count = getSetCount(resumeExercise.prescription);
-      const missing = Array.from({ length: count }, (_, i) => i + 1).find(n => !(logs[resumeExercise.id] ?? []).some(log => log.setNumber === n));
-      setCurrentIndex(resumeIndex);
-      setCurrentSetIndex(missing === undefined ? Math.max(0, count - 1) : missing - 1);
-    }
+    setCurrentIndex(resumeIndex);
+    setCurrentSetIndex(position?.setIndex ?? (resumeExercise ? getSetCount(resumeExercise.prescription) - 1 : 0));
     setShowIntro(Object.keys(logs).length === 0 && Boolean(workout.session.sessionIntro || workout.session.prepFocus));
   }, [router]);
 
@@ -102,10 +95,7 @@ export default function SessionPage() {
 
   const completedSetSteps = useMemo(() => {
     if (!session) return 0;
-    return session.exercises.reduce(
-      (sum, ex) => sum + (setLogs[ex.id]?.length ?? 0),
-      0
-    );
+    return countLoggedSets(session.exercises, setLogs);
   }, [session, setLogs]);
 
   const persistSetLogs = useCallback((logs: SessionSetLogs) => {
@@ -135,6 +125,7 @@ export default function SessionPage() {
 
   const openSwapModal = useCallback(
     (kind: ExerciseSwapKind) => {
+      if (savingRef.current || !currentExercise || completedSets.length > 0) return;
       const input = buildSwapSearchInput();
       if (!input) return;
 
@@ -148,12 +139,12 @@ export default function SessionPage() {
       setSwapOptions(options);
       setSwapKind(kind);
     },
-    [buildSwapSearchInput]
+    [buildSwapSearchInput, currentExercise, completedSets.length]
   );
 
   const handleSelectSwap = useCallback(
     (alternative: Exercise) => {
-      if (!session || !currentExercise || !swapKind) return;
+      if (!session || !currentExercise || !swapKind || savingRef.current || (setLogs[currentExercise.id]?.length ?? 0) > 0) return;
 
       const workout = loadWorkout();
       const checkIn = loadCheckIn();
@@ -230,11 +221,9 @@ export default function SessionPage() {
       };
       persistSetLogs(nextLogs);
 
-      const setsForExercise = getSetCount(currentExercise.prescription);
-      const isLastSet = currentSetIndex >= setsForExercise - 1;
-      const isLastExercise = currentIndex >= session.exercises.length - 1;
+      const nextPosition = firstUnloggedSet(session.exercises, nextLogs);
 
-      if (isLastSet && isLastExercise) {
+      if (!nextPosition) {
         const workout = loadWorkout();
         if (!workout) {
           setSaveError('Workout draft is unavailable. Return to the dashboard before continuing.');
@@ -261,7 +250,7 @@ export default function SessionPage() {
           setCompletionMessages(outcome.messages);
           sessionStorage.removeItem('athlete-result-id');
           } catch {
-            setSaveError('Your workout is still saved on this device. Please retry the final set to save your session.');
+            setSaveError('Your workout is still saved on this device. Please retry the current set to save your session.');
             return;
           } finally {
             savingRef.current = false;
@@ -274,12 +263,9 @@ export default function SessionPage() {
         return;
       }
 
-      if (isLastSet) {
-        setCurrentIndex((index) => index + 1);
-        setCurrentSetIndex(0);
-      } else {
-        setCurrentSetIndex((index) => index + 1);
-      }
+      setSaveError(null);
+      setCurrentIndex(nextPosition.exerciseIndex);
+      setCurrentSetIndex(nextPosition.setIndex);
     },
     [
       session,
@@ -293,7 +279,7 @@ export default function SessionPage() {
   );
 
   const handlePrevious = useCallback(() => {
-    if (!session) return;
+    if (!session || savingRef.current) return;
 
     if (currentSetIndex > 0) {
       setCurrentSetIndex((index) => index - 1);
@@ -310,12 +296,12 @@ export default function SessionPage() {
 
   const handleSelectExercise = useCallback(
     (index: number) => {
+      if (savingRef.current || !session?.exercises[index]) return;
       setCurrentIndex(index);
       const exercise = session?.exercises[index];
       if (exercise) {
-        const logged = setLogs[exercise.id]?.length ?? 0;
-        const maxSets = getSetCount(exercise.prescription);
-        setCurrentSetIndex(Math.min(logged, maxSets - 1));
+        const missing = firstUnloggedSet([exercise], setLogs);
+        setCurrentSetIndex(missing?.setIndex ?? getSetCount(exercise.prescription) - 1);
       }
       setShowOverview(false);
     },
@@ -324,7 +310,16 @@ export default function SessionPage() {
 
   const canGoPrevious = currentIndex > 0 || currentSetIndex > 0;
 
-  if (!session) {
+  if (athleteLoadError || progressLoadError) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-950 px-6 text-white">
+        <p role="alert">Unable to load your athlete data. Your workout draft is preserved in this tab.</p>
+        <button type="button" className="btn-primary" onClick={() => window.location.reload()}>Retry</button>
+      </main>
+    );
+  }
+
+  if (!session || !athleteHydrated || !progressHydrated) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-neutral-400">
         Loading session…
@@ -393,9 +388,9 @@ export default function SessionPage() {
     <main className="app-shell">
       <div className="app-container flex min-h-screen flex-col">
         <header className="mb-4">
-          <Link href="/" className="btn-ghost">
+          {!saving && <Link href="/" className="btn-ghost">
             ← Dashboard
-          </Link>
+          </Link>}
           <p className="label mt-3">{session.title}</p>
         </header>
 
@@ -410,7 +405,7 @@ export default function SessionPage() {
           />
         )}
 
-        <div className="mt-6 flex-1">
+        <fieldset disabled={saving} className="mt-6 flex-1 min-w-0">
           <AnimatePresence mode="wait">
             {showIntro ? (
               <SessionIntroCard
@@ -444,25 +439,26 @@ export default function SessionPage() {
                   }
                   sessionHistory={progress.sessionHistory}
                   isFinal={
-                    currentIndex === session.exercises.length - 1 &&
-                    currentSetIndex >= totalSets - 1
+                    totalSetSteps - completedSetSteps <= 1
                   }
                   onLogSet={handleLogSet}
                 />
               )
             )}
           </AnimatePresence>
-        </div>
+        </fieldset>
 
-        <div className="mt-6 pb-4">
+        <fieldset disabled={saving} className="mt-6 pb-4 min-w-0">
           <NavigationButtons
             canGoPrevious={canGoPrevious}
+            canSwap={completedSets.length === 0}
             showOverview={showOverview || showIntro}
             onPrevious={handlePrevious}
             onRegress={() => openSwapModal("regression")}
             onProgress={() => openSwapModal("progression")}
             onDislike={() => openSwapModal("dislike")}
             onViewSession={() => {
+              if (savingRef.current) return;
               if (showIntro) {
                 setShowIntro(false);
                 return;
@@ -470,7 +466,8 @@ export default function SessionPage() {
               setShowOverview((value) => !value);
             }}
           />
-        </div>
+          {!showIntro && !showOverview && completedSets.length > 0 && <p className="mt-2 text-xs text-neutral-500">Exercise swaps are available before logging a set.</p>}
+        </fieldset>
       </div>
 
       {swapKind && currentExercise && (
