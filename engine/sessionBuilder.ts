@@ -51,6 +51,7 @@ import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleSessionExercises } from "./sessionAssembly";
 
 type BuildSessionInput = {
+  evaluatedAt?: string;
   athlete: Athlete;
   state: AthleteState;
   mission: TrainingObjective;
@@ -188,6 +189,7 @@ function sortComponentsByDebtPriority(
 }
 
 export function buildSession({
+  evaluatedAt,
   athlete,
   state,
   mission,
@@ -257,6 +259,7 @@ export function buildSession({
     currentMissionId: mission.id,
     history: {
       completedSessions: sessionHistory,
+      evaluatedAt,
       missedSessions,
       persistedDebt,
     },
