@@ -430,7 +430,7 @@ function sessionsCompletedThisWeek(
 
   return sessionHistory.filter(
 
-    (entry) => new Date(entry.completedAt) >= weekStart
+    (entry) => new Date(entry.completedAt) >= weekStart && new Date(entry.completedAt) <= now
 
   ).length;
 
@@ -639,7 +639,7 @@ export function assignWeeklyObjectiveSlots(
 ): TrainingObjective[] {
 
   // DT-040: prioritise neglected eligible missions without increasing session volume.
-  const lastExposure = (id: string) => sessionHistory.find(entry => entry.objectiveId === id)?.completedAt;
+  const lastExposure = (id: string) => sessionHistory.filter(entry => entry.objectiveId === id && entry.summary.completionRate >= 0.7 && Date.parse(entry.completedAt) <= now.getTime()).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))[0]?.completedAt;
   const debtBoost = (id: string) => {
     const last = lastExposure(id);
     const days = last ? Math.max(0, (now.getTime() - Date.parse(last)) / 86400000) : 28;
