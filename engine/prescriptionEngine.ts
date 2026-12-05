@@ -174,6 +174,7 @@ export function buildPrescriptionDeterminants(
     movementIntent: input.requirement.intent,
     readinessTier: input.readiness.status,
     readinessScore: input.readiness.score,
+    deloadRequired: input.readiness.deloadRequired || input.state.deloadRequested,
     trainingAge: input.athlete.trainingAge,
     painSeverity: maxPainSeverity(input.state),
     soreness: input.state.soreness,
@@ -384,7 +385,7 @@ export function determineRPE(
     d.lastRPE !== undefined &&
     d.lastTargetRPE !== undefined &&
     d.lastRPE < d.lastTargetRPE - 1 &&
-    d.readinessTier === "green"
+    d.readinessTier === "green" && !d.deloadRequired && d.painSeverity < 4
   ) {
     rpe += 0.5;
   }
@@ -774,6 +775,10 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   }
 
   // RULE: PW-006, PW-007, PW-020 — enforce after all goal overrides.
+  if (d.soreness > 7 && /^[4-9]/.test(prescription.tempo ?? "")) {
+    prescription.tempo = "3" + prescription.tempo!.slice(1);
+    prescription.notes = `${prescription.notes ?? ""} Eccentric duration limited due to high soreness.`.trim();
+  }
   if (graphMeta.isPowerSlot) {
     prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "green" ? 6 : 5);
     // Preserve longer recovery already prescribed for performance work.
