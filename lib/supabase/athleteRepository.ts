@@ -103,3 +103,10 @@ export async function insertCheckIn(
 
   if (error) throw error;
 }
+
+export async function saveCompletedSession(result: CompletedSessionResult, progress: AthleteProgress): Promise<boolean> {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("save_completed_session", { p_result: result, p_progress: progress });
+  if (error) throw error;
+  return data === true;
+}
