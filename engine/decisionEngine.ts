@@ -1,6 +1,8 @@
 import type { Athlete } from "../types/athlete";
 import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
+import type { CompletedSessionResult } from "../types/sessionResult";
+import { calculateTrainingDebt, applyDebtToMissionPriority } from "./trainingDebtEngine";
 import type { TrainingDebt } from "../types/trainingDebt";
 import { calculateReadiness, type ReadinessReport } from "./readiness";
 import {
@@ -24,6 +26,7 @@ type BuildDecisionInput = {
   objectives: TrainingObjective[];
   trainingDebt?: TrainingDebt[];
   readinessOverride?: ReadinessReport;
+  sessionHistory?: CompletedSessionResult[];
   recentHardSessions?: number;
   consecutiveRedSessions?: number;
 };
@@ -53,6 +56,7 @@ export function buildDecision({
   objectives,
   trainingDebt = [],
   readinessOverride,
+  sessionHistory = [],
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
@@ -74,9 +78,10 @@ export function buildDecision({
     };
   }
 
+  const debtSnapshot = calculateTrainingDebt({ objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: sessionHistory, persistedDebt: trainingDebt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
-    score += debtBoostForObjective(objective.id, trainingDebt);
+    score += applyDebtToMissionPriority(debtSnapshot, { missionId: objective.id, missionIntent: objective.intent, readiness, state }).boost;
 
     if (athlete.goals[0] === "lose_fat" && objective.id === "zone-2") {
       score += 20;
@@ -220,6 +225,7 @@ export function buildScheduledDecision({
   objectives,
   trainingDebt = [],
   readinessOverride,
+  sessionHistory = [],
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
   scheduledObjective,
@@ -228,7 +234,7 @@ export function buildScheduledDecision({
   scheduledObjective: TrainingObjective;
   scheduleReasons?: string[];
 }): CoachDecision {
-  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, recentHardSessions, consecutiveRedSessions });
+  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, sessionHistory, recentHardSessions, consecutiveRedSessions });
 
   const recoveryRequired = recentHardSessions >= 3 || (base.readiness.status === "red" && consecutiveRedSessions >= 1);
   const recoveryIntent = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(scheduledObjective.intent);
