@@ -8,6 +8,8 @@ import { findExerciseWithFallback, type ExerciseSearchCriteria } from "./exercis
 import { prescribeExercise } from "./prescription";
 import type { ReadinessReport } from "./readiness";
 import { painContraindications } from "./painAdaptation";
+import { explosiveRestriction } from "./exerciseLimits";
+import { resolveExercise } from "./exerciseGraph";
 import type { Contraindication } from "../types/exercise";
 
 export function estimateSessionMinutes(exercises: SessionExercise[]): number {
@@ -131,6 +133,11 @@ export function fillSessionToTimeBudget({
 
     const { exercise: match } = findExerciseWithFallback(criteria);
     if (!match || usedIds.has(match.id)) continue;
+    const graph = resolveExercise(match).graph;
+    if (explosiveRestriction(match, graph, state, readiness)) continue;
+    // Filler must never introduce high-intensity work via a relaxed category search.
+    if (["power", "skill", "conditioning"].includes(graph.prescriptionCategory) ||
+        ["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(match.movementPattern)) continue;
 
     const prescribed = prescribeExercise({
       exercise: match,
