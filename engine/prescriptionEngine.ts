@@ -573,11 +573,11 @@ function estimateMinutes(prescription: Prescription): number {
   }
 
   const sets = prescription.sets ?? 1;
-  const restMinutes = prescription.rest?.includes("min")
-    ? Number(prescription.rest.match(/(\d+)/)?.[1] ?? 2)
-    : 1.5;
+  const rest = prescription.rest ?? "";
+  const restValue = Number(rest.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
+  const restMinutes = /min/i.test(rest) ? restValue : /s/i.test(rest) ? restValue / 60 : 1.5;
 
-  return Math.round(sets * (1 + restMinutes));
+  return Math.max(1, Math.ceil(sets + Math.max(0, sets - 1) * restMinutes));
 }
 
 function baselineForExercise(
@@ -744,30 +744,31 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.notes = `${prescription.notes ?? ""} Volume reduced around reported pain — quality over quantity.`.trim();
   }
 
-  if (d.readinessTier === "red" && graphMeta.isConditioningSlot) {
-    if (prescription.duration) {
-      const match = prescription.duration.match(/(\d+)/);
-      if (match) {
-        const mins = Math.max(1, Math.round(Number(match[1]) * 0.7));
-        prescription.duration = `${mins} min`;
-      }
-    }
-    prescription.notes = `${prescription.notes ?? ""} Conditioning shortened — aerobic flush only.`.trim();
-  }
-
   // RULE: MB-016 — mobility is controlled, never explosive.
   if (graphMeta.category === "mobility") {
     if (prescription.tempo?.includes("X")) prescription.tempo = "3111";
     prescription.notes = `${prescription.notes ?? ""} Move slowly through comfortable, controlled range.`.trim();
   }
-  // RULE: CD-004, CD-015 — aerobic intensity and time budget.
+
+  // RULE: CD-001, CD-004, CD-006, CD-007, CD-015 — steady aerobic work is
+  // one timed block, not several repetitions of the entire duration.
   if (graphMeta.isConditioningSlot && !graphMeta.isPowerSlot) {
-    if (input.requirement.intent === "develop_capacity" || d.readinessTier === "red") {
+    const capacityMission = input.mission?.intent === "develop_capacity" ||
+      input.requirement.intent === "develop_capacity";
+    if (capacityMission || d.readinessTier !== "green" || input.readiness.deloadRequired || input.state.deloadRequested) {
+      const normalMinutes = Number(template.duration?.match(/^(\d+)\s*min$/i)?.[1] ?? 20);
+      const readinessMultiplier = d.readinessTier === "red" ? 0.7 : d.readinessTier === "amber" ? 0.75 : 1;
+      let minutes = Math.max(1, Math.round(normalMinutes * readinessMultiplier));
+      if (d.availableMinutes < 60) minutes = Math.min(minutes, Math.max(1, Math.floor(d.availableMinutes * 0.35)));
+      prescription.duration = `${minutes} min`;
       prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "red" ? 4 : 6);
+      prescription.density = "low";
+      prescription.coachingNotes = "Steady aerobic pace. Stay in zone 2; reduce effort if breathing becomes strained.";
+      prescription.notes = `${prescription.notes ?? ""} ${prescription.coachingNotes}`.trim();
     }
-    const minutes = prescription.duration?.match(/^(\d+)\s*min$/i);
-    if (minutes && d.availableMinutes < 60) {
-      prescription.duration = `${Math.min(Number(minutes[1]), Math.max(1, Math.floor(d.availableMinutes * 0.35)))} min`;
+    if (prescription.duration) {
+      prescription.sets = undefined;
+      prescription.reps = undefined;
       prescription.estimatedMinutes = estimateMinutes(prescription);
     }
   }
@@ -801,9 +802,8 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
 
-  if (!prescription.estimatedMinutes) {
-    prescription.estimatedMinutes = estimateMinutes(prescription);
-  }
+  // Recalculate after final volume, duration and rest mutations.
+  prescription.estimatedMinutes = estimateMinutes(prescription);
 
   const missionLabel = input.mission?.name ?? input.requirement.intent;
   const selectionReason =
