@@ -85,6 +85,13 @@ export function buildDecision({
     // Keep quality-level debt supplementary to the established mission rotation.
     const objectiveBoost = applyDebtToMissionPriority({ ...debtSnapshot, objectiveDebt: [] }, { missionId: objective.id, missionIntent: objective.intent, readiness, state }).boost;
     score += Math.min(5, objectiveBoost);
+    // DT-040: distinguish neglected missions even when their qualities overlap.
+    if (sessionHistory.length > 0 && readiness.status === "green") {
+      const latest = Math.max(...sessionHistory.map(s => Date.parse(s.completedAt)));
+      const last = sessionHistory.find(s => s.objectiveId === objective.id && s.summary.completionRate >= 0.7);
+      const days = last ? Math.max(0, (latest - Date.parse(last.completedAt)) / 86400000) : 28;
+      score += Math.min(60, Math.max(0, days - 7) * 3);
+    }
 
     if (athlete.goals[0] === "lose_fat" && objective.id === "zone-2") {
       score += 20;
