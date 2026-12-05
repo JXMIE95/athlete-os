@@ -365,9 +365,9 @@ export function assembleSessionExercises({
 
   let combined = [
 
-    ...prep.exercises,
-
     ...painTagged,
+
+    ...prep.exercises,
 
     ...tagged.filter((e) => !painIds.has(e.exercise.id)),
 
@@ -499,7 +499,7 @@ export function assembleFoundationSessionExercises({
 
 
 
-  const extraPrep = hasRaise ? prep.exercises.slice(1) : prep.exercises;
+  const extraPrep = hasRaise ? prep.exercises.filter(entry => entry.sessionPhase !== "raise") : prep.exercises;
 
   if (extraPrep.length > 0) {
 
@@ -525,7 +525,7 @@ export function assembleFoundationSessionExercises({
 
 
 
-  let combined = [...exercises, ...extraPrep, ...painTagged];
+  let combined = [...painTagged, ...exercises, ...extraPrep];
 
   combined = orderFreshPower(dedupeExercises(combined));
 

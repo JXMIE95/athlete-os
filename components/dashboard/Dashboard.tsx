@@ -7,7 +7,7 @@ import { DEFAULT_ATHLETE } from "../../data/athlete";
 import { buildDecision, buildScheduledDecision } from "../../engine/decisionEngine";
 import { buildSession } from "../../engine/sessionBuilder";
 import { buildRecoveryDaySession, RECOVERY_OBJECTIVE } from "../../engine/recoveryDaySession";
-import { calculateReadiness, trainingRecoveryContext } from "../../engine/readiness";
+import { trainingRecoveryContext } from "../../engine/readiness";
 import {
   calculateTrainingDebt,
 } from "../../engine/trainingDebt";
@@ -234,8 +234,9 @@ export function Dashboard() {
       athlete,
       state,
       sessionHistory: progress.sessionHistory,
+      readiness: decision.readiness,
     });
-  }, [athlete, isTodayTrainingDay, state, progress.sessionHistory]);
+  }, [athlete, isTodayTrainingDay, state, progress.sessionHistory, decision.readiness]);
 
   const foundationWeekActive = progress.onboarding?.foundationWeekActive ?? false;
   const foundationDay = progress.sessionHistory.length + 1;
@@ -359,7 +360,7 @@ export function Dashboard() {
       session: recoverySession.session,
       decision: {
         chosenObjective: RECOVERY_OBJECTIVE,
-        readiness: calculateReadiness(state),
+        readiness: decision.readiness,
         reasons: recoverySession.reasons,
       },
     });

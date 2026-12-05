@@ -16,10 +16,8 @@ import { calculateReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleFoundationSessionExercises } from "./sessionAssembly";
-import { buildPainActivationBlock, painContraindications } from "./painAdaptation";
-import { deriveExerciseSelectionLimits } from "./exerciseSelector";
-import { findExercises } from "./exerciseSearch";
-import type { Contraindication } from "../types/exercise";
+import { buildPainActivationBlock } from "./painAdaptation";
+import { listedExerciseLookup } from "./exerciseLimits";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { estimateSessionMinutes } from "./sessionDensity";
 
@@ -118,11 +116,7 @@ export function buildFoundationWeekSession(
     onboarding.starterProgram.title,
   ];
 
-  const limits = deriveExerciseSelectionLimits(athlete, state, { foundationWeekActive: true, readinessOverride: readiness });
-  const safeIds = new Set(findExercises({
-    ...limits,
-    excludeContraindications: [...painContraindications(state), ...athlete.injuries.filter(i => i.severity >= 6).map(i => i.area as Contraindication)],
-  }).map(exercise => exercise.id));
+  const lookup = listedExerciseLookup(athlete, state, readiness, true);
   const slots: PrescriptionSlot[] = [];
   const phases = new Map<string, SessionPhase>();
 
@@ -137,7 +131,7 @@ export function buildFoundationWeekSession(
       continue;
     }
 
-    if (!safeIds.has(exercise.id)) {
+    if (!lookup(exercise.id)) {
       reasons.push(`Skipped ${exercise.name} — current safety or difficulty limits.`);
       continue;
     }
@@ -166,7 +160,7 @@ export function buildFoundationWeekSession(
 
   reasons.push(...prescribed.prescriptionReasons);
 
-  const activation = buildPainActivationBlock({ state, athlete });
+  const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
   const assembled = assembleFoundationSessionExercises({

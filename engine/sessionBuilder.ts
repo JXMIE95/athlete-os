@@ -327,7 +327,7 @@ export function buildSession({
     );
   }
 
-  const activation = buildPainActivationBlock({ state, athlete });
+  const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
   const coreComponents = sessionBlueprint.components.filter((c) => !c.filler);

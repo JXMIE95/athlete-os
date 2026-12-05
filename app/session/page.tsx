@@ -126,6 +126,7 @@ export default function SessionPage() {
       currentExercise: currentExercise.exercise,
       missionIntent: blueprint.mission,
       state: checkIn,
+      readiness: workout.decision.readiness,
       athlete: athlete ?? getAthleteOrDefault(),
       excludeIds: session.exercises.map((item) => item.exercise.id),
       learningProfile: progress.learning,
@@ -158,7 +159,7 @@ export default function SessionPage() {
       const checkIn = loadCheckIn();
       if (!workout || !checkIn) return;
 
-      const readiness = calculateReadiness(checkIn);
+      const readiness = workout.decision.readiness ?? calculateReadiness(checkIn);
       const replacement = enrichSessionExercise(
         prescribeExercise({
           exercise: alternative,

@@ -24,7 +24,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | MP-018 | Locomotion Warmup Before Field Patterns | Unverified | — |
 | MP-019 | Ability Before Performance Slot Fill | Unverified | — |
 | MP-020 | Emergency Session Minimum Pattern Coverage | Unverified | — |
-| MP-021 | Pain Activation Precedes All Movement | Unverified | — |
+| MP-021 | Pain Activation Precedes All Movement | Implemented | `painAdaptation.ts` selects eligible activation drills. `sessionAssembly.ts` places them first and removes duplicates. Both starter and standard sessions are covered in `engine/listedExercises.test.ts`. |
 | MP-022 | Cooldown Mobility Last | Unverified | — |
 | MP-023 | Conditioning Last on Strength Missions | Unverified | — |
 | MP-024 | Skill Before Strength on Power Mission | Unverified | — |
@@ -387,7 +387,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | DT-043 | Low Time Penalize High Fatigue Mission | Unverified | — |
 | DT-044 | Low Readiness Penalize Fatigue Cost | Unverified | — |
 | DT-045 | Default Mission Reason | Unverified | — |
-| DT-030 | Pain Activation First | Unverified | — |
+| DT-030 | Pain Activation First | Implemented | `painAdaptation.ts` selects eligible activation drills. `sessionAssembly.ts` places them first and removes duplicates. Both starter and standard sessions are covered in `engine/listedExercises.test.ts`. |
 | DT-031 | Joint Stress From Pain Map | Unverified | — |
 | DT-032 | Weak Link Primer No Pain | Unverified | — |
 | DT-033 | Upper Back Shoulder Coupling | Unverified | — |

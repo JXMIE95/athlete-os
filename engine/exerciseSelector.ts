@@ -1,4 +1,4 @@
-import type { Athlete, TrainingAge } from "../types/athlete";
+import type { Athlete } from "../types/athlete";
 import type {
   Contraindication,
   Equipment,
@@ -23,7 +23,7 @@ import { EXERCISES } from "../data/exerciseLibrary";
 import { painContraindications } from "./painAdaptation";
 import type { ExerciseSearchCriteria } from "./exerciseSearch";
 import type { ReadinessReport } from "./readiness";
-import { calculateReadiness } from "./readiness";
+
 import {
   resolveExercise,
   graphHasContraindication,
@@ -34,7 +34,8 @@ import {
   graphPatternMatches,
 } from "./exerciseGraph";
 import type { ExerciseGraphNode } from "../types/exerciseGraph";
-import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
+import { TRAINING_AGE_DIFFICULTY_CEILING, explosiveRestriction } from "./exerciseLimits";
+export { deriveExerciseSelectionLimits } from "./exerciseLimits";
 
 export type ExerciseSelectionContext = {
   athlete: Athlete;
@@ -87,12 +88,6 @@ export type BlueprintExerciseSelectionOutput = {
   slots: PrescriptionSlot[];
   reasons: string[];
   skippedSlots: string[];
-};
-
-const TRAINING_AGE_DIFFICULTY_CEILING: Record<TrainingAge, number> = {
-  beginner: 3,
-  intermediate: 4,
-  advanced: 5,
 };
 
 const TRANSFER_QUALITIES: ExerciseGraphNode["primaryAthleticQuality"][] = [
@@ -186,20 +181,8 @@ function scoreExercise(
 ): RankedExerciseCandidate {
   const graph = graphFor(exercise);
   const factors: string[] = [];
-  // RULE: PW-005, PW-010, PW-016, PW-021.
-  const pattern = exercise.movementPattern;
-  const painAt = (area: keyof AthleteState["pain"]) =>
-    context.state.pain[area].hasPain && context.state.pain[area].severity >= 4;
-  if (context.readiness.status === "red" &&
-      (graph.prescriptionCategory === "power" || pattern === "sprint" || pattern === "jump")) {
-    return { exercise, score: -1000, factors: ["explosive work deferred for recovery"] };
-  }
-  if ((pattern === "jump" || pattern === "sprint") && (painAt("knee") || painAt("ankle"))) {
-    return { exercise, score: -1000, factors: ["lower-limb pain limits impact work"] };
-  }
-  if (pattern === "throw" && painAt("shoulder")) {
-    return { exercise, score: -1000, factors: ["shoulder pain limits throwing"] };
-  }
+  const restriction = explosiveRestriction(exercise, graph, context.state, context.readiness);
+  if (restriction) return { exercise, score: -1000, factors: [restriction] };
   let score = 0;
 
   if (graphPatternMatches(graph, requirement.pattern)) {
@@ -644,61 +627,4 @@ export function selectExercisesForBlueprint(
   }
 
   return { slots, reasons, skippedSlots };
-}
-
-/** Build joint stress and difficulty limits from check-in (shared with session builder). */
-export function deriveExerciseSelectionLimits(
-  athlete: Athlete,
-  state: AthleteState,
-  options?: { foundationWeekActive?: boolean; readinessOverride?: ReadinessReport }
-): {
-  maxJointStress: ExerciseSearchCriteria["maxJointStress"];
-  maxDifficulty: number | undefined;
-} {
-  const maxJointStress: NonNullable<
-    ExerciseSearchCriteria["maxJointStress"]
-  > = {};
-
-  function applyJointLimit(
-    key: keyof NonNullable<ExerciseSearchCriteria["maxJointStress"]>,
-    severity: number
-  ): void {
-    if (severity >= 7) maxJointStress[key] = "low";
-    else if (severity >= 4) maxJointStress[key] = "moderate";
-  }
-
-  const pain = state.pain;
-  applyJointLimit(
-    "shoulder",
-    Math.max(
-      pain.shoulder.hasPain ? pain.shoulder.severity : 0,
-      pain.upperBack.hasPain ? pain.upperBack.severity : 0
-    )
-  );
-  applyJointLimit("hip", pain.hip.hasPain ? pain.hip.severity : 0);
-  applyJointLimit(
-    "lowerBack",
-    pain.lowerBack.hasPain ? pain.lowerBack.severity : 0
-  );
-  applyJointLimit("knee", pain.knee.hasPain ? pain.knee.severity : 0);
-  applyJointLimit("ankle", pain.ankle.hasPain ? pain.ankle.severity : 0);
-
-  const readiness = options?.readinessOverride ?? calculateReadiness(state);
-  if (readiness.score < 60) {
-    maxJointStress.lowerBack ??= "moderate";
-    maxJointStress.hip ??= "moderate";
-  }
-
-  let maxDifficulty: number | undefined;
-  const trainingAgeCap = TRAINING_AGE_DIFFICULTY_CEILING[athlete.trainingAge];
-  if (readiness.score < 50) maxDifficulty = Math.min(2, trainingAgeCap);
-  else if (readiness.score < 70) maxDifficulty = Math.min(3, trainingAgeCap);
-  else maxDifficulty = trainingAgeCap;
-
-  if (options?.foundationWeekActive) {
-    const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
-    maxDifficulty = Math.min(maxDifficulty ?? 5, treeCap);
-  }
-
-  return { maxJointStress, maxDifficulty };
 }
