@@ -345,7 +345,7 @@ export function assembleSessionExercises({
 
     primaryPatterns,
 
-    excludeIds: painIds,
+    excludeIds: new Set([...painIds, ...tagged.map(entry => entry.exercise.id)]),
 
   });
 
@@ -358,6 +358,7 @@ export function assembleSessionExercises({
     ...entry,
 
     sessionPhase: "activate" as SessionPhase,
+    preparation: true,
 
   }));
 
@@ -520,6 +521,7 @@ export function assembleFoundationSessionExercises({
     ...entry,
 
     sessionPhase: "activate" as SessionPhase,
+    preparation: true,
 
   }));
 
