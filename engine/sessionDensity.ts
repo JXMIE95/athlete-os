@@ -222,6 +222,16 @@ export function fitSessionToTimeBudget(input: SessionExercise[], availableMinute
     if (total() <= limit) break;
     if (isPreparationExercise(entry) && !entry.rampSet) trim(entry, 1);
   }
+  // Remove redundant general prep only after reducing surplus working
+  // volume. Keep targeted pain activation and one drill in each prep phase.
+  for (const entry of [...exercises].reverse()) {
+    if (total() <= limit) break;
+    if (!isPreparationExercise(entry) || entry.rampSet || entry.id.includes("-activation-")) continue;
+    const phase = entry.sessionPhase ?? "activate";
+    const count = exercises.filter(e => isPreparationExercise(e) && !e.rampSet &&
+      (e.sessionPhase ?? "activate") === phase).length;
+    if (count > 1) remove(entry);
+  }
   for (const entry of [...exercises].reverse()) {
     if (total() <= limit) break;
     if (!isPreparationExercise(entry)) trim(entry, 1);
