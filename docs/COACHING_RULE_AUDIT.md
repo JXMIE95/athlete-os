@@ -91,7 +91,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-025 | Standards Debt Progression | Unverified | — |
 | PR-026 | Session Result Feeds Next Prescription | Unverified | — |
 | PR-027 | Missed Session Does Not Auto-Progress | Unverified | — |
-| PR-028 | Deload Week Volume Not Load First | Unverified | — |
+| PR-028 | Deload Week Volume Not Load First | Partial | deloadRules.test.ts verifies set reduction, load hold, regression safety and swap restriction; missionWork.test.ts verifies no progression evidence; CI #338 passed. Whole-set rounding and stronger safety regressions can exceed 5% load reduction; daily history unavailable |
 | PR-029 | Hypertrophy Accessory Rep Progression | Unverified | — |
 | PR-030 | Progression Reason in Notes | Unverified | — |
 | RG-001 | Pain Triggers Regression | Unverified | — |
@@ -187,25 +187,25 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-021 | Fatigue Score Metadata Usage | Unverified | — |
 | FM-022 | Recovery Score Tiebreak | Unverified | — |
 | FM-023 | Motivation Low Minor Penalty | Unverified | — |
-| FM-024 | Cumulative Red Two Days Deload | Partial | decisionEngine.ts recovery gate; readiness.ts shared consecutive-red-session count; athleteJourney.test.ts and historyTime.test.ts; PR-028 volume deload remains unverified |
+| FM-024 | Cumulative Red Two Days Deload | Implemented | readiness.ts resolves current red plus previous valid red session; decisionEngine.ts forces recovery; prescriptionEngine.ts reduces volume; deloadRules.test.ts passed CI #303; exact calendar-day wording in PR-028 remains separate |
 | FM-025 | Green Two Days Progression Allowed | Unverified | — |
 | FM-026 | Pain Moderate Volume Cut | Unverified | — |
 | FM-027 | Severe Pain No High Joint Stress | Unverified | — |
-| FM-028 | Accessory Before Primary Volume Cut Order | Unverified | — |
+| FM-028 | Accessory Before Primary Volume Cut Order | Partial | sessionDensity.ts orders filler, optional, accessory, secondary then primary cuts; sessionTimeBudget.test.ts verifies optional/filler removal and retained ramps; CI #324 passed. All other fatigue mutation paths still need review |
 | FM-029 | Decision Engine Surfaces Limiting Factors | Unverified | — |
 | FM-030 | Athlete Fatigue Cost Objective Weighting | Unverified | — |
 | FM-031 | No Cramming Missed Volume | Unverified | — |
 | FM-032 | Missed Session Accessory Drop | Unverified | — |
 | FM-033 | Weekly Hard Session Cap | Partial | readiness.ts shared seven-day mission-fatigue metadata count; decisionEngine.ts recovery gate; athleteJourney.test.ts and historyTime.test.ts; threshold 65 is existing provisional interpretation and gate is stricter than documented bias |
-| FM-034 | Soreness High Eccentric Limit | Unverified | — |
+| FM-034 | Soreness High Eccentric Limit | Partial | prescriptionEngine.ts final tempo eccentric cap for soreness >7; progression restriction on jumps still needs targeted validation |
 | FM-035 | Readiness Calculated Not Entered | Unverified | — |
-| CD-001 | Conditioning Owns Capacity Mission | Unverified | — |
+| CD-001 | Conditioning Owns Capacity Mission | Implemented | sessionBuilder.ts, goalSessionBlueprint.ts and prescriptionEngine.ts; deloadRules.test.ts verifies conditioning block and aerobic mission without explosive work; CI #303 passed |
 | CD-002 | No HIIT Filler On Strength Missions | Unverified | — |
 | CD-003 | Low Soreness Finisher Allowed | Unverified | — |
-| CD-004 | Zone 2 Default Intensity | Unverified | — |
+| CD-004 | Zone 2 Default Intensity | Implemented | prescriptionEngine.ts final steady aerobic notes and RPE cap; deloadRules.test.ts verifies green/amber/red caps; CI #303 passed |
 | CD-005 | Conditioning Complements Not Destroys | Unverified | — |
-| CD-006 | Red Readiness No Hard Conditioning | Unverified | — |
-| CD-007 | Amber Conditioning Duration Cut | Unverified | — |
+| CD-006 | Red Readiness No Hard Conditioning | Partial | red aerobic prescription RPE cap and duration; explosiveRestriction excludes power, sprint and impact; deloadRules.test.ts passed. Full conditioning-library intensity eligibility still needs review |
+| CD-007 | Amber Conditioning Duration Cut | Implemented | prescriptionEngine.ts amber duration multiplier 0.75; deloadRules.test.ts verifies 20 to 15 min; CI #303 passed |
 | CD-008 | High Low Weekly Placement | Unverified | — |
 | CD-009 | Alactic Work Not Conditioning Category | Unverified | — |
 | CD-010 | Lactic Intervals Sparingly | Unverified | — |
@@ -213,7 +213,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | CD-012 | Conditioning After Strength Same Session | Unverified | — |
 | CD-013 | Carry As Low Conditioning | Unverified | — |
 | CD-014 | Sled Drag Blood Flow | Unverified | — |
-| CD-015 | Conditioning Duration Cap By Time | Unverified | — |
+| CD-015 | Conditioning Duration Cap By Time | Partial | steady aerobic time limit 35% for sessions under 60 minutes; actual total time bounded; nonsteady duration formats still need tests |
 | CD-016 | No Conditioning Before Power | Unverified | — |
 | CD-017 | Sport Specific Conditioning Future | Unverified | — |
 | CD-018 | Conditioning Mission Fatigue Cost Low | Unverified | — |
@@ -357,7 +357,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | AD-021 | Pain Activation Reason Copy | Unverified | — |
 | AD-022 | Relaxation Reason Copy | Unverified | — |
 | AD-023 | State Change Regenerate Session | Unverified | — |
-| AD-024 | Available Minutes Session Cap | Unverified | — |
+| AD-024 | Available Minutes Session Cap | Implemented | sessionDensity.ts fits actual exercise estimates in regular, foundation and recovery sessions; sessionTimeBudget.test.ts and all seven athlete journeys passed CI #324 |
 | AD-025 | Preference Lowest Priority | Unverified | — |
 | AD-026 | Safety Highest Priority | Unverified | — |
 | AD-027 | Recovery Second Priority | Unverified | — |
@@ -381,7 +381,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | DT-020 | Mission ID Maps Blueprint | Unverified | — |
 | DT-021 | Blueprint Block Order Immutable | Unverified | — |
 | DT-022 | Core Components Before Filler Flag | Unverified | — |
-| DT-040 | Debt Boosts Mission Score | Partial | decisionEngine.ts and objectivePlanner.ts use successful mission exposure and evaluation date; shared historyTime.test.ts and athleteJourney.test.ts; missionSummary history integration pending latest CI |
+| DT-040 | Debt Boosts Mission Score | Partial | decisionEngine.ts and objectivePlanner.ts use successful mission exposure and evaluation date; shared historyTime.test.ts and athleteJourney.test.ts; missionSummary history integration passed CI #274 |
 | DT-041 | Debt Reason In Decision | Unverified | — |
 | DT-042 | Active Objectives Pending First | Unverified | — |
 | DT-043 | Low Time Penalize High Fatigue Mission | Unverified | — |
