@@ -163,6 +163,8 @@ function addTrainingDebt(
     createdWeek?: number;
   }
 ): TrainingDebt[] {
+  const existing = debt.find(entry => !entry.resolved && entry.objectiveId === params.objectiveId && entry.reason === params.reason);
+  if (existing) return debt.map(entry => entry.id === existing.id ? { ...entry, amount: Math.min(100, entry.amount + params.amount), priority: Math.max(entry.priority, params.priority) } : entry);
   return [
     ...debt,
     {
