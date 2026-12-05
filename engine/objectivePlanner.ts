@@ -897,6 +897,7 @@ export function ensureWeeklyObjectives(
 
 
   let objectives = progress.objectives;
+  let trainingDebt = progress.trainingDebt;
 
   let changed = false;
 
@@ -911,7 +912,22 @@ export function ensureWeeklyObjectives(
 
   if (needsWeeklyObjectiveRefresh(progress.sessionHistory, objectives, now)) {
 
-    objectives = buildWeeklyObjectivesFromGoals(athlete.goals, competition);
+    // FM-031: carry missed planned missions forward as priority, never extra volume.
+    const nextObjectives = buildWeeklyObjectivesFromGoals(athlete.goals, competition);
+    const eligible = new Set(nextObjectives.map(o => o.id));
+    trainingDebt = trainingDebt.filter(d => !d.resolved && eligible.has(d.objectiveId));
+    for (const objective of objectives) {
+      if (objective.status !== "pending" || !objective.canCarryForward || !eligible.has(objective.id)) continue;
+      const existing = trainingDebt.find(d => d.objectiveId === objective.id);
+      if (existing) continue;
+      trainingDebt = [...trainingDebt, {
+        id: `carry-${objective.id}-${weekStartIso}`,
+        objectiveId: objective.id, amount: Math.round(objective.priority * 0.25),
+        priority: objective.priority, createdWeek: Math.floor(now.getTime() / 604800000),
+        reason: "carried_forward", resolved: false,
+      }];
+    }
+    objectives = nextObjectives;
 
     objectives = assignWeeklyObjectiveSlots(
 
@@ -985,7 +1001,7 @@ export function ensureWeeklyObjectives(
 
   return {
 
-    progress: { ...progress, objectives, weekSchedule },
+    progress: { ...progress, objectives, weekSchedule, trainingDebt },
 
     reasons,
 
