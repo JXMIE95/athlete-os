@@ -167,6 +167,8 @@ export function Dashboard() {
     });
     const baseInput = {
       readinessOverride,
+      recentHardSessions: recent(7).filter(entry => ["lower-force", "upper-strength", "power"].includes(entry.objectiveId)).length,
+      consecutiveRedSessions: progress.sessionHistory[0]?.readinessStatus === "red" ? 1 : 0,
       athlete: athleteProfile,
       state,
       objectives: progress.objectives,
