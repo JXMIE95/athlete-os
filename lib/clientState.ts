@@ -144,6 +144,7 @@ export function useCheckInState() {
 export function useAthleteProgress() {
   const [progress, setProgress] = useState<AthleteProgress>(createInitialProgress);
   const [hydrated, setHydrated] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,6 +154,7 @@ export function useAthleteProgress() {
         if (!cancelled) { setProgress(next); setHydrated(true); }
       })
       .catch((error: unknown) => {
+        if (!cancelled) setLoadError(true);
         console.error('Unable to hydrate athlete data', error);
       });
 
@@ -171,12 +173,13 @@ export function useAthleteProgress() {
     setProgress(next);
   }, []);
 
-  return { progress, hydrated, refreshProgress, updateProgress };
+  return { progress, hydrated, loadError, refreshProgress, updateProgress };
 }
 
 export function useAthlete() {
   const [athlete, setAthlete] = useState<Athlete | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -201,7 +204,7 @@ export function useAthlete() {
     setAthlete(next);
   }, []);
 
-  return { athlete, hydrated, refreshAthlete, updateAthlete };
+  return { athlete, hydrated, loadError, refreshAthlete, updateAthlete };
 }
 
 export function useAuth() {
