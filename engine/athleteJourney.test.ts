@@ -16,6 +16,9 @@ describe("Longitudinal athlete journeys", () => {
     { weeks: 12, scenario: "limited equipment" },
     { weeks: 26, scenario: "variable recovery" },
     { weeks: 52, scenario: "consistent athlete" },
+    { weeks: 12, scenario: "interrupted training" },
+    { weeks: 12, scenario: "pain and fatigue" },
+    { weeks: 12, scenario: "performance plateau" },
   ])("$weeks weeks — $scenario", ({ weeks, scenario }) => {
     const athlete = structuredClone(DEFAULT_ATHLETE);
     if (scenario === "beginner") athlete.trainingAge = "beginner";
@@ -27,7 +30,16 @@ describe("Longitudinal athlete journeys", () => {
     for (let week = 0; week < weeks; week++) {
       progress.objectives = structuredClone(WEEKLY_OBJECTIVES);
       for (let day = 0; day < 3; day++) {
+        if (scenario === "interrupted training" && (week % 4 === 0 || (week + day) % 5 === 0)) continue;
         const state = structuredClone(TODAY_STATE);
+        if (scenario === "pain and fatigue" && week % 3 !== 2) {
+          state.pain.knee = { hasPain: true, severity: 6 };
+          state.pain.shoulder = { hasPain: true, severity: 5 };
+          state.sleepHours = 5;
+          state.energy = 4;
+          state.soreness = 8;
+        }
+        if (scenario === "interrupted training") state.availableMinutes = day === 0 ? 25 : 45;
         if (scenario === "variable recovery" && week % 3 === 0) {
           state.sleepHours = 4;
           state.energy = 3;
@@ -47,13 +59,15 @@ describe("Longitudinal athlete journeys", () => {
           const rx = entry.prescription;
           expect(rx.targetWeight === undefined || (Number.isFinite(rx.targetWeight) && rx.targetWeight >= 0)).toBe(true);
           setLogs[entry.id] = Array.from({ length: getSetCount(rx) }, (_, index) => ({
-            setNumber: index + 1, quality: "good" as const, completedAt,
+            setNumber: index + 1, quality: scenario === "interrupted training" && index % 3 === 2 ? "missed" as const : "good" as const, completedAt,
             targetWeight: rx.targetWeight, actualWeight: rx.targetWeight,
-            targetRPE: rx.targetRPE, actualRPE: rx.targetRPE ?? 5,
+            targetRPE: rx.targetRPE, actualRPE: scenario === "performance plateau" ? Math.min(10, (rx.targetRPE ?? 5) + (week % 4 < 2 ? 2 : 0)) : rx.targetRPE ?? 5,
           }));
         }
         const result = { id: `journey-${week}-${day}`, completedAt, objectiveId: mission.id,
           objectiveName: mission.name, session, setLogs, summary: summarizeSession(session, setLogs) };
+        expect(result.summary.completionRate).toBeGreaterThanOrEqual(0);
+        expect(result.summary.completionRate).toBeLessThanOrEqual(1);
         progress = processSessionCompletion(progress, result, { athlete, state }).progress;
         missions.add(mission.id);
         expect(progress.adaptation).toBeDefined();
