@@ -97,51 +97,8 @@ export function getAlternativeEquipmentOptions(exercise: Exercise): Equipment[] 
   return Array.from(options).sort();
 }
 
-export function findAlternative({
-  currentExercise,
-  missionIntent,
-  state,
-  athlete,
-  availableEquipment,
-  excludeIds = [],
-}: FindAlternativeInput): Exercise | undefined {
-  const exclude = new Set([currentExercise.id, ...excludeIds]);
-
-  const criteria: ExerciseSearchCriteria = {
-    intent: missionIntent,
-    movementPattern: currentExercise.movementPattern,
-    category: currentExercise.category,
-    availableEquipment,
-    maxJointStress: hasActivePain(state)
-      ? deriveStricterJointStress(state, currentExercise)
-      : undefined,
-    maxDifficulty: deriveExerciseSelectionLimits(athlete, state).maxDifficulty,
-    excludeContraindications: [...painContraindications(state), ...athlete.injuries
-      .filter((injury) => injury.severity >= 6)
-      .map((injury) =>
-        injury.area === "lower_back" ? "lower_back" : injury.area
-      )] as ExerciseSearchCriteria["excludeContraindications"],
-  };
-
-  const candidates = findExercises(criteria).filter(
-    (exercise) => !exclude.has(exercise.id) && alternativeAllowed(exercise, state)
-  );
-
-  if (hasActivePain(state)) {
-    return candidates.sort(
-      (a, b) =>
-        Object.values(a.jointStress).reduce(
-          (sum, stress) => sum + stressValue(stress),
-          0
-        ) -
-        Object.values(b.jointStress).reduce(
-          (sum, stress) => sum + stressValue(stress),
-          0
-        )
-    )[0];
-  }
-
-  return candidates[0];
+export function findAlternative(input: FindAlternativeInput): Exercise | undefined {
+  return findAlternativeOptions(input)[0];
 }
 
 export function findAlternativeOptions({
@@ -170,5 +127,18 @@ export function findAlternativeOptions({
       )] as ExerciseSearchCriteria["excludeContraindications"],
   };
 
-  return findExercises(criteria).filter((exercise) => !exclude.has(exercise.id) && alternativeAllowed(exercise, state));
+  const candidates = findExercises(criteria).filter((exercise) => !exclude.has(exercise.id) && alternativeAllowed(exercise, state));
+  const regression = hasActivePain(state) || calculateReadiness(state).status !== "green";
+  if (!regression) return candidates;
+  // RULE: RG-006, RG-007 — prefer safe documented regressions, then easier variants.
+  const rank = (exercise: Exercise) => {
+    const index = currentExercise.regressionOptions.indexOf(exercise.id);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  const stress = (exercise: Exercise) => Object.values(exercise.jointStress)
+    .reduce((sum, value) => sum + stressValue(value), 0);
+  return candidates.filter(e => rank(e) !== Number.MAX_SAFE_INTEGER ||
+    e.difficulty < currentExercise.difficulty)
+    .sort((a, b) => rank(a) - rank(b) || a.difficulty - b.difficulty || stress(a) - stress(b));
+
 }
