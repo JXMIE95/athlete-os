@@ -205,16 +205,20 @@ export function calculateFatigue(input: FatigueInput): number {
 }
 
 export function calculateRecovery(input: RecoveryInput): number {
-  let recovery = input.previousRecovery;
-
-  recovery += clamp((input.sleepHours - 6) * 4, -12, 12);
-  recovery += clamp((input.energy - 5) * 2, -10, 10);
-  recovery -= clamp((input.soreness - 4) * 2.5, 0, 15);
-  recovery -= clamp((input.stress - 5) * 2, 0, 12);
-  recovery -= input.sessionFatigueAdded * 0.45;
-  recovery -= clamp(input.painSeverity * 1.5, 0, 20);
-
-  return clamp(Math.round(recovery * 10) / 10, 0, MAX_SCORE);
+  // Recovery is an estimate of current condition, not a running sum of
+  // repeated check-in penalties. Retain the existing observation weights
+  // and neutral starting score, smoothing toward each new observation.
+  let observed = 65;
+  observed += clamp((input.sleepHours - 6) * 4, -12, 12);
+  observed += clamp((input.energy - 5) * 2, -10, 10);
+  observed -= clamp((input.soreness - 4) * 2.5, 0, 15);
+  observed -= clamp((input.stress - 5) * 2, 0, 12);
+  observed -= clamp(input.painSeverity * 1.5, 0, 20);
+  observed -= Math.max(0, input.sessionFatigueAdded) * 0.45;
+  const target = clamp(observed, 0, MAX_SCORE);
+  // Provisional smoothing coefficient; not a physiological measurement.
+  const previous = Number.isFinite(input.previousRecovery) ? clamp(input.previousRecovery, 0, MAX_SCORE) : 65;
+  return Math.round((previous * 0.7 + target * 0.3) * 10) / 10;
 }
 
 export function calculateProgression(input: ProgressionInput): ProgressionFlag[] {
