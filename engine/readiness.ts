@@ -1,4 +1,5 @@
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
+import type { CompletedSessionResult } from "../types/sessionResult";
 import type { AthleteProgress } from "../types/athleteProgress";
 import type { AthleteState, PainArea } from "../types/state";
 
@@ -8,6 +9,7 @@ export type ReadinessReport = {
   score: number;
   status: RecoveryStatus;
   limitingFactors: string[];
+  deloadRequired?: boolean;
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -117,6 +119,7 @@ export function calculateReadiness(state: AthleteState, context?: ReadinessConte
     score: finalScore,
     status: finalScore >= 75 ? "green" : finalScore >= 55 ? "amber" : "red",
     limitingFactors,
+    ...(state.deloadRequested ? { deloadRequired: true } : {}),
   };
 }
 
@@ -154,4 +157,27 @@ export function trainingRecoveryContext(
       accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * daysSinceLatest),
     }),
   };
+}
+
+/** FM-024: count the current red readiness plus the preceding real session.
+ * PR-028 also allows an explicit athlete deload request.
+ * Session history does not establish consecutive calendar-day check-ins.
+ */
+export function resolveDeloadReadiness(
+  readiness: ReadinessReport,
+  state: AthleteState,
+  history: CompletedSessionResult[] = [],
+  evaluatedAt?: string,
+  previousRedSessions = 0
+): ReadinessReport {
+  const evaluation = evaluatedAt ? Date.parse(evaluatedAt) : Date.now();
+  const cutoff = Number.isFinite(evaluation) ? evaluation : Date.now();
+  const latest = history.filter(entry => Number.isFinite(Date.parse(entry.completedAt)) &&
+    Date.parse(entry.completedAt) <= cutoff).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))[0];
+  const consecutiveRed = readiness.status === "red" &&
+    (latest ? latest.readinessStatus === "red" : previousRedSessions >= 1);
+  if (!readiness.deloadRequired && !state.deloadRequested && !consecutiveRed) return readiness;
+  const reason = state.deloadRequested ? "Athlete requested a deload" : "Consecutive red readiness — deload";
+  return { ...readiness, deloadRequired: true,
+    limitingFactors: [...new Set([...readiness.limitingFactors, reason])] };
 }
