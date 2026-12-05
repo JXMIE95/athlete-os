@@ -113,6 +113,11 @@ describe("Longitudinal athlete journeys", () => {
       unresolvedDebt: progress.trainingDebt.filter(d => !d.resolved).length,
       learningSessions: progress.learning?.sessionsProcessed }));
     expect(missions.size).toBeGreaterThan(1);
+    if (scenario === "consistent athlete") {
+      for (const objective of progress.objectives) {
+        expect(missionCounts[objective.id] ?? 0, `Neglected mission: ${objective.id}`).toBeGreaterThan(0);
+      }
+    }
     expect(progress.sessionHistory.length).toBeGreaterThan(0);
   }, 180000);
 });
