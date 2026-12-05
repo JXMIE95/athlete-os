@@ -184,7 +184,8 @@ export function calculateFatigue(input: FatigueInput): number {
 
   const rpeLoad = input.averageRPE ?? 6;
   const durationLoad = clamp(input.sessionDuration / 60, 0.4, 1.4);
-  const completionLoad = clamp(input.completionRate, 0, 1);
+  // Preserve the original full-session calibration while scaling incomplete work down.
+  const completionLoad = 0.85 * clamp(input.completionRate, 0, 1);
 
   let sessionLoad = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
 
