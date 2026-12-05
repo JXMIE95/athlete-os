@@ -71,9 +71,9 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-005 | Volume Before Intensity | Unverified | — |
 | PR-006 | Intensity Before Complexity Conditional | Unverified | — |
 | PR-007 | One Variable Per Mesocycle Step | Unverified | — |
-| PR-008 | RPE Undershoot Triggers Load Up | Unverified | — |
-| PR-009 | RPE Overshoot Triggers Load Down | Unverified | — |
-| PR-010 | No Load Without Baseline or History | Unverified | — |
+| PR-008 | RPE Undershoot Triggers Load Up | Partial | lib/progression.rules.test.ts RPE undershoot adjustment; integration not verified |
+| PR-009 | RPE Overshoot Triggers Load Down | Partial | lib/progression.rules.test.ts RPE overshoot adjustment; integration not verified |
+| PR-010 | No Load Without Baseline or History | Partial | lib/progression.rules.test.ts unknown working weight omitted; all prescription paths not verified |
 | PR-011 | Beginner Load Percent Cap | Unverified | — |
 | PR-012 | Intermediate Load Percent Cap | Unverified | — |
 | PR-013 | Advanced Load Percent Cap | Unverified | — |
@@ -187,7 +187,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-021 | Fatigue Score Metadata Usage | Unverified | — |
 | FM-022 | Recovery Score Tiebreak | Unverified | — |
 | FM-023 | Motivation Low Minor Penalty | Unverified | — |
-| FM-024 | Cumulative Red Two Days Deload | Partial | decisionEngine.ts recovery gate; athleteJourney.test.ts consecutive red sessions (not calendar days) |
+| FM-024 | Cumulative Red Two Days Deload | Partial | decisionEngine.ts recovery gate; athleteJourney.test.ts consecutive red sessions matches trigger; PR-028 deload not verified |
 | FM-025 | Green Two Days Progression Allowed | Unverified | — |
 | FM-026 | Pain Moderate Volume Cut | Unverified | — |
 | FM-027 | Severe Pain No High Joint Stress | Unverified | — |
@@ -249,12 +249,12 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | MB-023 | Hip Theme Mobility | Unverified | — |
 | MB-024 | Mobility Filler Last Resort | Unverified | — |
 | MB-025 | Explain Mobility Slot | Unverified | — |
-| PW-001 | Power Early In Session | Unverified | — |
+| PW-001 | Power Early In Session | Partial | sessionAssembly.order.test.ts orderFreshPower helper; all assembly paths not yet verified |
 | PW-002 | Low Rep Power Prescription | Unverified | — |
 | PW-003 | Velocity Intent Note | Unverified | — |
 | PW-004 | Stop When Output Drops | Unverified | — |
 | PW-005 | Power Requires Green Or Amber | Unverified | — |
-| PW-006 | Full Rest Power Sets | Partial | prescriptionEngine.ts final rest floor; powerRules.test.ts green/amber |
+| PW-006 | Full Rest Power Sets | Implemented | prescriptionEngine.ts final rest floor; powerRules.test.ts green/amber |
 | PW-007 | No Power Grind | Partial | prescriptionEngine.ts final RPE cap; powerRules.test.ts green/amber |
 | PW-008 | Throw Without Med Ball Substitute | Unverified | — |
 | PW-009 | Jump Joint Stress Caps | Unverified | — |
@@ -268,7 +268,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PW-017 | Power Mission Blueprint Minimum | Unverified | — |
 | PW-018 | Contrast Training Not Auto | Unverified | — |
 | PW-019 | Skill Power Locomotion | Unverified | — |
-| PW-020 | Power Set Cap Amber | Partial | prescriptionEngine.ts amber set cap; powerRules.test.ts |
+| PW-020 | Power Set Cap Amber | Implemented | prescriptionEngine.ts amber set cap; powerRules.test.ts |
 | PW-021 | Shoulder Pain Throw Limit | Unverified | — |
 | PW-022 | Lower Back Pain Olympic Limit | Unverified | — |
 | PW-023 | Power Estimated Minutes Low | Unverified | — |
