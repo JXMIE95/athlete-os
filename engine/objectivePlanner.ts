@@ -638,7 +638,15 @@ export function assignWeeklyObjectiveSlots(
 
 ): TrainingObjective[] {
 
-  const sorted = sortObjectivesByPriority(objectives);
+  // DT-040: prioritise neglected eligible missions without increasing session volume.
+  const lastExposure = (id: string) => sessionHistory.find(entry => entry.objectiveId === id)?.completedAt;
+  const debtBoost = (id: string) => {
+    const last = lastExposure(id);
+    const days = last ? Math.max(0, (now.getTime() - Date.parse(last)) / 86400000) : 14;
+    return Math.min(100, Math.max(0, days - 7) * 5);
+  };
+  const sorted = [...objectives].sort((a,b) =>
+    b.priority + b.urgency + debtBoost(b.id) - a.priority - a.urgency - debtBoost(a.id));
 
   const slotsRemaining = Math.max(
 
@@ -656,7 +664,7 @@ export function assignWeeklyObjectiveSlots(
 
   return sorted.map((objective) => {
 
-    if (objective.status === "completed") return objective;
+    if (objective.status === "completed" || objective.status === "dropped") return objective;
 
 
 
@@ -814,7 +822,7 @@ export function needsWeeklyObjectiveRefresh(
 
   );
 
-  if (active.length === 0 && objectives.length > 0) return true;
+  // Do not reload completed missions within the same week.
 
 
 
@@ -832,7 +840,7 @@ export function needsWeeklyObjectiveRefresh(
 
   if (currentWeek > lastWeek) {
 
-    return active.length === 0;
+    return true;
 
   }
 
