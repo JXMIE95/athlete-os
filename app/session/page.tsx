@@ -104,7 +104,7 @@ export default function SessionPage() {
     if (!session || !currentExercise) return null;
 
     const workout = loadWorkout();
-    const checkIn = loadCheckIn();
+    const checkIn = workout?.state ?? loadCheckIn();
     if (!workout || !checkIn) return null;
 
     const blueprint = getBlueprintForMission(workout.decision.chosenObjective.id);
@@ -144,7 +144,7 @@ export default function SessionPage() {
       if (!session || !currentExercise || !swapKind || savingRef.current || (setLogs[currentExercise.id]?.length ?? 0) > 0) return;
 
       const workout = loadWorkout();
-      const checkIn = loadCheckIn();
+      const checkIn = workout?.state ?? loadCheckIn();
       if (!workout || !checkIn) return;
 
       const readiness = workout.decision.readiness ?? calculateReadiness(checkIn);
@@ -227,7 +227,7 @@ export default function SessionPage() {
           return;
         }
         if (workout) {
-          const checkIn = loadCheckIn();
+          const checkIn = workout?.state ?? loadCheckIn();
           const resultId = sessionStorage.getItem('athlete-result-id') ?? crypto.randomUUID();
           sessionStorage.setItem('athlete-result-id', resultId);
           setSaveError(null);
