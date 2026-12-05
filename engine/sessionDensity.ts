@@ -101,7 +101,7 @@ export function fillSessionToTimeBudget({
 }: FillSessionInput): { exercises: SessionExercise[]; reasons: string[] } {
   const reasons: string[] = [];
 
-  if (readiness.status === "red" || state.availableMinutes < 45) {
+  if (readiness.status === "red" || readiness.deloadRequired || state.availableMinutes < 45) {
     return { exercises, reasons };
   }
 
