@@ -19,7 +19,7 @@ import {
   fetchAthlete,
   fetchAthleteProgress,
   getCurrentUserId,
-  insertSessionResult,
+  saveCompletedSession,
   upsertAthlete,
   upsertAthleteProgress,
   deleteAthlete,
@@ -218,12 +218,15 @@ export async function completeSession({
     state: resolvedState,
     blueprintId: blueprintId ?? progress.adaptation?.blueprintId ?? "strength",
   });
-  await saveAthleteProgress(outcome.progress);
-
   const userId = await getCurrentUserId();
   if (userId) {
-    await insertSessionResult(userId, result);
+    const persistedResult = outcome.progress.sessionHistory.find(entry => entry.id === result.id) ?? result;
+    const saved = await saveCompletedSession(persistedResult, outcome.progress);
+    if (!saved) {
+      return { progress: await loadAthleteProgress(), messages: ["Session already saved."] };
+    }
   }
+  saveProgressToLocalStorage(outcome.progress);
 
   return outcome;
 }
