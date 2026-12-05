@@ -338,7 +338,14 @@ export function buildSession({
   const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
-  const coreComponents = sessionBlueprint.components.filter((c) => !c.filler && (!readiness.deloadRequired || !c.optional));
+  const recoveryMission = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(mission.intent);
+  const coreComponents = sessionBlueprint.components.filter(c => {
+    if (c.filler || (readiness.deloadRequired && c.optional)) return false;
+    // A recovery deload must not become a full-strength accessory circuit.
+    if (readiness.deloadRequired && recoveryMission &&
+        !["warmup", "mobility", "conditioning"].includes(c.kind)) return false;
+    return true;
+  });
   let fillerComponents = sessionBlueprint.components.filter((c) => c.filler);
 
   const fillerPriority = debtFillerPriorities(debtSnapshot, readiness);
