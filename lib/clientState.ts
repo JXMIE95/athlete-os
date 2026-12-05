@@ -59,6 +59,8 @@ export function loadCheckIn(): AthleteState | null {
 
 export function saveWorkout(workout: StoredWorkout): void {
   if (typeof window === "undefined") return;
+  clearSetLogs();
+  sessionStorage.removeItem('athlete-result-id');
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(workout.session));
   sessionStorage.setItem(DECISION_KEY, JSON.stringify(workout.decision));
 }
@@ -149,6 +151,9 @@ export function useAthleteProgress() {
     loadAthleteProgress()
       .then((next) => {
         if (!cancelled) setProgress(next);
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to hydrate athlete data', error);
       })
       .finally(() => {
         if (!cancelled) setHydrated(true);
