@@ -467,7 +467,7 @@ export function calculateMovementDebt(
   }
 
   for (const pattern of requiredPatterns) {
-    const stale = stalenessDebt(pattern, exposure.lastPatternAt, sessions.length ? Date.parse(sessions[0].completedAt) : Date.now());
+    const stale = stalenessDebt(pattern, exposure.lastPatternAt, history.evaluatedAt && Number.isFinite(Date.parse(history.evaluatedAt)) ? Date.parse(history.evaluatedAt) : sessions.length ? Date.parse(sessions[0].completedAt) : Date.now());
     if (stale > 0) addDebt(movementDebt, pattern, stale);
   }
 
@@ -536,7 +536,7 @@ export function calculateQualityDebt(
   if (sessions.length > 0) {
     for (const quality of ["strength", "power", "endurance", "mobility"] as const) {
       const last = exposure.lastQualityAt[quality];
-      const reference = Math.max(...sessions.map(s => Date.parse(s.completedAt)));
+      const reference = history.evaluatedAt && Number.isFinite(Date.parse(history.evaluatedAt)) ? Date.parse(history.evaluatedAt) : Date.parse(sessions[0].completedAt);
       if (!last) addQualityDebt(qualityDebt, quality, 20);
       else addQualityDebt(qualityDebt, quality, clamp((daysSince(last, reference) - STALENESS_DAYS_THRESHOLD) * 3, 0, 35));
     }
