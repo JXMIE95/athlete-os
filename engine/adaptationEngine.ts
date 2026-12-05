@@ -23,8 +23,8 @@ import type { BlueprintId, MovementPattern } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
-import { getSetCount } from "../lib/sessionSets";
-import { summarizeSession } from "./sessionProgressUpdates";
+import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
+import { summarizeSession, summarizeMissionWork } from "./sessionProgressUpdates";
 import { calculateReadiness } from "./readiness";
 import {
   updateExercisePerformanceFromSession,
@@ -132,6 +132,7 @@ function analyzeExerciseOutcomes(
   const outcomes: SessionExerciseOutcome[] = [];
 
   for (const sessionExercise of result.session.exercises) {
+    if (sessionExercise.rampSet) continue;
     const expected = getSetCount(sessionExercise.prescription);
     const logs = [...new Map((result.setLogs[sessionExercise.id] ?? [])
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
@@ -165,6 +166,7 @@ function analyzeExerciseOutcomes(
       exerciseId: sessionExercise.exercise.id,
       pattern: canonicalPattern(sessionExercise.exercise.movementPattern),
       category: sessionExercise.exercise.category,
+      preparation: isPreparationExercise(sessionExercise),
       completed,
       skipped,
       setsCompleted,
@@ -190,7 +192,7 @@ export function calculateFatigue(input: FatigueInput): number {
   let sessionLoad = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
 
   for (const outcome of input.exerciseOutcomes) {
-    if (!outcome.skipped && (outcome.category === "power" || outcome.pattern === "sprint")) {
+    if (!outcome.skipped && !outcome.preparation && (outcome.category === "power" || outcome.pattern === "sprint")) {
       sessionLoad += 2 * clamp(outcome.setsCompleted / Math.max(1, outcome.setsExpected), 0, 1);
     }
   }
@@ -219,7 +221,7 @@ export function calculateRecovery(input: RecoveryInput): number {
 export function calculateProgression(input: ProgressionInput): ProgressionFlag[] {
   const flags: ProgressionFlag[] = [];
 
-  const exceeded = input.exerciseOutcomes.filter((o) => o.exceededPrescription);
+  const exceeded = input.exerciseOutcomes.filter((o) => !o.preparation && o.exceededPrescription);
   const strengthExceeded = exceeded.filter(o => o.category === "strength" || o.category === "accessory");
   if (strengthExceeded.length >= 2) {
     flags.push({
@@ -421,31 +423,37 @@ function applyDimensionExposure(
   for (const outcome of outcomes) {
     if (outcome.skipped) continue;
 
-    if (["strength", "accessory"].includes(outcome.category)) {
+    if (!outcome.preparation && ["strength", "accessory"].includes(outcome.category)) {
       bumpDimension(state, "strength", SLOW_DELTA, true);
       served.add("strength");
     }
-    if (outcome.category === "power" || JUMP_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && (outcome.category === "power" || JUMP_PATTERNS.includes(outcome.pattern))) {
       bumpDimension(state, "power", SLOW_DELTA, true);
-      bumpDimension(state, "jump_exposure", SLOW_DELTA, true);
       served.add("power");
+    }
+    if (!outcome.preparation && JUMP_PATTERNS.includes(outcome.pattern)) {
+      bumpDimension(state, "jump_exposure", SLOW_DELTA, true);
+      served.add("jump_exposure");
     }
     if (outcome.category === "mobility" || outcome.pattern === "mobility") {
       bumpDimension(state, "mobility", SLOW_DELTA, true);
       served.add("mobility");
     }
-    if (outcome.category === "conditioning" || outcome.pattern === "locomotion") {
+    if (!outcome.preparation && (outcome.category === "conditioning" || outcome.pattern === "locomotion")) {
       bumpDimension(state, "conditioning", SLOW_DELTA, true);
       served.add("conditioning");
     }
-    if (SPRINT_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && SPRINT_PATTERNS.includes(outcome.pattern)) {
       bumpDimension(state, "sprint_exposure", SLOW_DELTA, true);
+      served.add("sprint_exposure");
     }
-    if (POSTERIOR_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && POSTERIOR_PATTERNS.includes(outcome.pattern)) {
       bumpDimension(state, "posterior_chain", SLOW_DELTA, true);
+      served.add("posterior_chain");
     }
-    if (UNILATERAL_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && UNILATERAL_PATTERNS.includes(outcome.pattern)) {
       bumpDimension(state, "unilateral_capacity", SLOW_DELTA, true);
+      served.add("unilateral_capacity");
     }
 
     if (outcome.completed && !outcome.failedPrescription) {
@@ -512,8 +520,8 @@ export function calculateAdaptation(
   };
 
   const { summary } = input.result;
-  const readiness =
-    input.readinessAtSession ?? calculateReadiness(input.state);
+  const workSummary = summarizeMissionWork(input.result.session, input.result.setLogs);
+  const readinessStatus = input.readinessAtSession?.status ?? input.result.readinessStatus ?? calculateReadiness(input.state).status;
   const postState = input.postSessionState ?? input.state;
   const pain = maxPainSeverity(postState);
 
@@ -529,7 +537,7 @@ export function calculateAdaptation(
     completionRate: summary.completionRate,
     exerciseOutcomes,
     previousFatigue: restedFatigue,
-    readinessStatus: readiness.status,
+    readinessStatus,
   }) - restedFatigue;
 
   updated.fatigue = calculateFatigue({
@@ -538,7 +546,7 @@ export function calculateAdaptation(
     completionRate: summary.completionRate,
     exerciseOutcomes,
     previousFatigue: restedFatigue,
-    readinessStatus: readiness.status,
+    readinessStatus,
   });
 
   updated.recovery = calculateRecovery({
@@ -566,8 +574,8 @@ export function calculateAdaptation(
   const progressionFlags = calculateProgression({
     exerciseOutcomes,
     adaptation: updated,
-    completionRate: summary.completionRate,
-    averageRPE: summary.averageRPE,
+    completionRate: workSummary.completionRate,
+    averageRPE: workSummary.averageRPE,
   });
   const regressionFlags = calculateRegression({
     exerciseOutcomes,
@@ -580,7 +588,7 @@ export function calculateAdaptation(
   updated.progressionFlags = progressionFlags;
   updated.regressionFlags = regressionFlags;
 
-  if (summary.completionRate >= 0.75 && (summary.averageRPE ?? 10) <= 7.5) {
+  if (workSummary.completionRate >= 0.75 && (workSummary.averageRPE ?? 10) <= 7.5) {
     updated.consecutiveStrongSessions = previous.consecutiveStrongSessions + 1;
     updated.consecutiveWeakSessions = 0;
     updated.blueprintProgress = clamp(
@@ -588,7 +596,7 @@ export function calculateAdaptation(
       0,
       MAX_SCORE
     );
-  } else if (summary.completionRate < 0.5) {
+  } else if (workSummary.completionRate < 0.5) {
     updated.consecutiveWeakSessions = previous.consecutiveWeakSessions + 1;
     updated.consecutiveStrongSessions = 0;
     updated.blueprintProgress = clamp(previous.blueprintProgress - 2, 0, MAX_SCORE);
@@ -723,18 +731,19 @@ export function processCompletedSession(
   const { result, progress, athlete, state, blueprintId } = input;
   const summary = summarizeSession(result.session, result.setLogs);
   const resultWithSummary = { ...result, summary };
+  const workSummary = summarizeMissionWork(result.session, result.setLogs);
 
   const objectivesUpdate = updateObjectivesAfterSession(
     progress.objectives,
     result.objectiveId,
-    summary
+    workSummary
   );
 
   const trainingDebt = updateTrainingDebtAfterSession(
     progress.trainingDebt,
     progress.objectives,
     result.objectiveId,
-    summary
+    workSummary
   );
 
   const exercisePerformance = updateExercisePerformanceFromSession(
@@ -790,15 +799,14 @@ export function processCompletedSession(
 
   const messages = [...coachNotes];
 
-  if (
-    summary.completionRate >= 0.7 &&
-    summary.missedSets / Math.max(summary.totalSets, 1) < 0.35
-  ) {
-    messages.push("Training debt for this objective was cleared.");
-  } else if (summary.completionRate >= 0.4) {
-    messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
-  } else if (summary.completionRate < 0.4) {
-    messages.push("Incomplete work added to training debt.");
+  if (result.objectiveId !== "recovery-movement") {
+    if (workSummary.completionRate >= 0.7 && workSummary.missedSets / Math.max(workSummary.totalSets, 1) < 0.35) {
+      messages.push("Training debt for this objective was cleared.");
+    } else if (workSummary.completionRate >= 0.4) {
+      messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
+    } else {
+      messages.push("Incomplete work added to training debt.");
+    }
   }
 
   if (summary.averageRPE !== undefined && summary.averageRPE >= 8.5) {
