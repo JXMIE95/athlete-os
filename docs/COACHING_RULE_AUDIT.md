@@ -66,7 +66,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | SB-030 | Regenerate on Meaningful State Change | Unverified | — |
 | PR-001 | ROM Before Load | Unverified | — |
 | PR-002 | Tempo Before Load | Unverified | — |
-| PR-003 | Stability Before Intensity | Unverified | — |
+| PR-003 | Stability Before Intensity | Partial | Final strength RPE cap for beginner/amber, power cap, and training-age difficulty ceiling; deloadRules.test.ts verifies beginner cap (CI #366); difficulty preference for amber score 70–74 still needs review |
 | PR-004 | Capacity Before Performance | Unverified | — |
 | PR-005 | Volume Before Intensity | Unverified | — |
 | PR-006 | Intensity Before Complexity Conditional | Unverified | — |
@@ -77,14 +77,14 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-011 | Beginner Load Percent Cap | Unverified | — |
 | PR-012 | Intermediate Load Percent Cap | Unverified | — |
 | PR-013 | Advanced Load Percent Cap | Unverified | — |
-| PR-014 | Standard Increment 2.5kg | Unverified | — |
+| PR-014 | Standard Increment 2.5kg | Implemented | lib/progression.ts baseline roundToNearest2_5; progression.rules.test.ts verifies 3 baseline calculations and nonstandard matched load hold; CI #359 passed |
 | PR-015 | Exercise Progression Chain | Unverified | — |
 | PR-016 | Long Eccentric Progression | Unverified | — |
 | PR-017 | Pause Progression | Unverified | — |
 | PR-018 | Density Progression Last | Unverified | — |
-| PR-019 | Complexity Via Difficulty Metadata | Unverified | — |
-| PR-020 | No Progression on Red Readiness | Unverified | — |
-| PR-021 | Power Progression Via Velocity Not Grind | Unverified | — |
+| PR-019 | Complexity Via Difficulty Metadata | Partial | exerciseSelector.ts and exerciseSwap.ts require one difficulty tier increment; CI #355 passed; targeted tests for multi-tier options still needed |
+| PR-020 | No Progression on Red Readiness | Implemented | prescriptionEngine.ts holds load increases on red, exerciseSwap.ts denies progression on non-green, exerciseSelector.ts progression bias only green; deloadRules.test.ts and missionWork.test.ts verify recovery/no progression; CI #366 passed |
+| PR-021 | Power Progression Via Velocity Not Grind | Implemented | prescriptionEngine.ts prevents automatic power load increase, reduces load when prior RPE >6; deloadRules.test.ts verifies both cases; CI #366 passed |
 | PR-022 | Mobility Standard Progression | Unverified | — |
 | PR-023 | Unilateral Progression Independent | Unverified | — |
 | PR-024 | Conditioning Duration Progression | Unverified | — |
@@ -197,7 +197,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-031 | No Cramming Missed Volume | Unverified | — |
 | FM-032 | Missed Session Accessory Drop | Unverified | — |
 | FM-033 | Weekly Hard Session Cap | Partial | readiness.ts shared seven-day mission-fatigue metadata count; decisionEngine.ts recovery gate; athleteJourney.test.ts and historyTime.test.ts; threshold 65 is existing provisional interpretation and gate is stricter than documented bias |
-| FM-034 | Soreness High Eccentric Limit | Partial | prescriptionEngine.ts final tempo eccentric cap for soreness >7; progression restriction on jumps still needs targeted validation |
+| FM-034 | Soreness High Eccentric Limit | Partial | Final eccentric limit above soreness 7; exerciseSelector.ts and exerciseSwap.ts exclude harder jump/land progression with soreness >7; CI #355 passed, targeted soreness tests pending |
 | FM-035 | Readiness Calculated Not Entered | Unverified | — |
 | CD-001 | Conditioning Owns Capacity Mission | Implemented | sessionBuilder.ts, goalSessionBlueprint.ts and prescriptionEngine.ts; deloadRules.test.ts verifies conditioning block and aerobic mission without explosive work; CI #303 passed |
 | CD-002 | No HIIT Filler On Strength Missions | Unverified | — |
@@ -315,7 +315,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | RC-009 | Missed Accessory No Auto ReAdd | Unverified | — |
 | RC-010 | Training Debt Surfaces In Decision | Unverified | — |
 | RC-011 | Debt Does Not Multiply Volume | Unverified | — |
-| RC-012 | Completed Objective Removed | Unverified | — |
+| RC-012 | Completed Objective Removed | Partial | sessionProgressUpdates.ts completed objectives and debt resolution; decisionEngine.ts separates extra recovery-movement from completed missions; deloadRules.test.ts verifies recovery identity (CI #366), full historical debt tests pending |
 | RC-013 | Deferred Objective Lower Priority | Unverified | — |
 | RC-014 | Green Readiness Recovery Adequate | Unverified | — |
 | RC-015 | Two Red Days Mobility Mission | Unverified | — |
