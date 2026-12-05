@@ -192,7 +192,12 @@ export function fitSessionToTimeBudget(input: SessionExercise[], availableMinute
     while (total() > limit && p.sets !== undefined && p.sets > floor) {
       const old = p.sets;
       p.sets--;
-      p.estimatedMinutes = Math.max(1, Math.ceil((p.estimatedMinutes ?? 5) * p.sets / old));
+      const rest = p.rest ?? "";
+      const restValue = Number(rest.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
+      const restMinutes = /min/i.test(rest) ? restValue : /s/i.test(rest) ? restValue / 60 : 0;
+      const priorEstimate = p.estimatedMinutes ?? 5;
+      const setMinutes = Math.max(0.5, (priorEstimate - Math.max(0, old - 1) * restMinutes) / old);
+      p.estimatedMinutes = Math.max(1, Math.min(priorEstimate, Math.ceil(p.sets * setMinutes + Math.max(0, p.sets - 1) * restMinutes)));
       p.notes = `${p.notes ?? ""} Volume reduced to fit available time.`.trim();
     }
     const minutes = p.duration?.match(/^(\d+)\s*min$/i);
