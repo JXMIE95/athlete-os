@@ -1,3 +1,4 @@
+import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import type { AthleteProgress } from "../types/athleteProgress";
 import type { AthleteState, PainArea } from "../types/state";
 
@@ -132,17 +133,22 @@ export function trainingRecoveryContext(
     .sort((a, b) => a.age - b.age);
   const recent = sessions.filter(({ age }) => age <= 7 * dayMs);
   const daysSinceLatest = (sessions[0]?.age ?? 0) / dayMs;
+  let consecutiveRedSessions = 0;
+  for (const { entry } of sessions) {
+    if (entry.readinessStatus !== "red") break;
+    consecutiveRedSessions++;
+  }
 
   return {
     evaluatedAt: now.toISOString(),
     recentHardSessions: recent.filter(({ entry }) =>
-      ["lower-force", "upper-strength", "power"].includes(entry.objectiveId)
+      WEEKLY_OBJECTIVES.some(objective => objective.id === entry.objectiveId && objective.fatigueCost >= 65)
     ).length,
-    consecutiveRedSessions: sessions[0]?.entry.readinessStatus === "red" ? 1 : 0,
+    consecutiveRedSessions,
     readinessOverride: calculateReadiness(state, {
       sessionsLast7Days: recent.length,
-      lowerBodySessionsLast3: recent.filter(({ age, entry }) =>
-        age <= 3 * dayMs && entry.objectiveId === "lower-force"
+      lowerBodySessionsLast3: sessions.slice(0, 3).filter(({ entry }) =>
+        entry.objectiveId === "lower-force"
       ).length,
       fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
       accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * daysSinceLatest),
