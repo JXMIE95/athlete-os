@@ -19,7 +19,7 @@ import { assembleFoundationSessionExercises } from "./sessionAssembly";
 import { buildPainActivationBlock } from "./painAdaptation";
 import { listedExerciseLookup } from "./exerciseLimits";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
-import { estimateSessionMinutes } from "./sessionDensity";
+import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
 
 const PHASE_ORDER: Record<StarterExerciseSlot["phase"], number> = {
   prep: 0,
@@ -176,15 +176,15 @@ export function buildFoundationWeekSession(
     painActivation: activation.exercises,
   });
 
-  const exercises = enrichSessionExercises(assembled.exercises, {
+  let exercises = enrichSessionExercises(assembled.exercises, {
     foundationSlots: new Set(phases.keys()),
   });
   reasons.push(...assembled.reasons);
 
-  const duration = Math.min(
-    state.availableMinutes,
-    estimateSessionMinutes(exercises)
-  );
+  const fitted = fitSessionToTimeBudget(exercises, state.availableMinutes);
+  exercises = fitted.exercises;
+  reasons.push(...fitted.reasons);
+  const duration = estimateSessionMinutes(exercises);
 
   return {
     usedFoundationPath: true,
