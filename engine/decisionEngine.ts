@@ -1,3 +1,4 @@
+import { missionCompletionRate } from "./sessionProgressUpdates";
 import { selectTrainingBlueprint } from "./blueprintEngine";
 import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
 import type { Athlete } from "../types/athlete";
@@ -100,7 +101,7 @@ export function buildDecision({
     // DT-040: distinguish neglected missions even when their qualities overlap.
     if (validHistory.length > 0 && readiness.status === "green") {
       const latest = Number.isFinite(cutoff) ? cutoff : Date.parse(validHistory[0].completedAt);
-      const last = validHistory.find(s => s.objectiveId === objective.id && s.summary.completionRate >= 0.7);
+      const last = validHistory.find(s => s.objectiveId === objective.id && missionCompletionRate(s) >= 0.7);
       const days = last ? Math.max(0, (latest - Date.parse(last.completedAt)) / 86400000) : 28;
       score += Math.min(60, Math.max(0, days - 7) * 3);
     }
