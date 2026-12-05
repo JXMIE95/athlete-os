@@ -172,12 +172,21 @@ function sessionExposure(
 
     for (const sessionExercise of result.session.exercises) {
       const ex = sessionExercise.exercise;
-      categories.add(ex.category);
-      categories.add(canonicalPattern(ex.movementPattern));
-
-      for (const pattern of exercisePatterns(ex)) {
-        patterns.add(pattern);
-        lastPatternAt[pattern] = completedAt;
+      // Count delivered training, not merely prescribed exercises or warm-up exposure.
+      const expectedSets = sessionExercise.prescription.sets ?? 1;
+      const validLogs = new Map((result.setLogs[sessionExercise.id] ?? [])
+        .filter(l => Number.isInteger(l.setNumber) && l.setNumber >= 1 && l.setNumber <= expectedSets)
+        .map(l => [l.setNumber, l]));
+      const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed").length;
+      if (ex.category !== "warmup" && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
+        categories.add(ex.category);
+        categories.add(canonicalPattern(ex.movementPattern));
+        for (const pattern of exercisePatterns(ex)) {
+          patterns.add(pattern);
+          if (!lastPatternAt[pattern] || Date.parse(completedAt) > Date.parse(lastPatternAt[pattern]!)) {
+            lastPatternAt[pattern] = completedAt;
+          }
+        }
       }
 
       if (ex.category === "mobility" || ex.movementPattern === "mobility") {
