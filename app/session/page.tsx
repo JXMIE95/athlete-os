@@ -67,8 +67,21 @@ export default function SessionPage() {
     }
     setSession(workout.session);
     setDecision(workout.decision);
-    setSetLogs(loadSetLogs());
-    setShowIntro(Boolean(workout.session.sessionIntro || workout.session.prepFocus));
+    const logs = loadSetLogs();
+    setSetLogs(logs);
+    const nextExercise = workout.session.exercises.findIndex(ex => {
+      const count = getSetCount(ex.prescription);
+      return Array.from({ length: count }, (_, i) => i + 1).some(n => !(logs[ex.id] ?? []).some(log => log.setNumber === n));
+    });
+    const resumeIndex = nextExercise < 0 ? Math.max(0, workout.session.exercises.length - 1) : nextExercise;
+    const resumeExercise = workout.session.exercises[resumeIndex];
+    if (resumeExercise) {
+      const count = getSetCount(resumeExercise.prescription);
+      const missing = Array.from({ length: count }, (_, i) => i + 1).find(n => !(logs[resumeExercise.id] ?? []).some(log => log.setNumber === n));
+      setCurrentIndex(resumeIndex);
+      setCurrentSetIndex(missing === undefined ? Math.max(0, count - 1) : missing - 1);
+    }
+    setShowIntro(Object.keys(logs).length === 0 && Boolean(workout.session.sessionIntro || workout.session.prepFocus));
   }, [router]);
 
   const currentExercise = session?.exercises[currentIndex];
