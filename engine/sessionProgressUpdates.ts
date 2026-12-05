@@ -21,7 +21,9 @@ export function summarizeSession(
     const expected = getSetCount(sessionExercise.prescription);
     totalSets += expected;
 
-    const logs = setLogs[sessionExercise.id] ?? [];
+    const logs = [...new Map((setLogs[sessionExercise.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()];
     const unlogged = Math.max(0, expected - logs.length);
     missedSets += unlogged;
 
@@ -32,7 +34,7 @@ export function summarizeSession(
         completedSets += 1;
       }
 
-      if (log.actualRPE !== undefined) {
+      if (log.quality !== "missed" && log.actualRPE !== undefined && Number.isFinite(log.actualRPE) && log.actualRPE >= 0 && log.actualRPE <= 10) {
         rpeValues.push(log.actualRPE);
       }
     }
@@ -74,7 +76,7 @@ export function updateExercisePerformanceFromSession(
 
     next[exerciseId] = {
       exerciseId,
-      lastWeight: lastSet.actualWeight ?? lastSet.targetWeight,
+      lastWeight: lastSet.actualWeight ?? existing?.lastWeight,
       lastReps: lastSet.actualReps,
       lastTargetRPE: lastSet.targetRPE ?? sessionExercise.prescription.targetRPE,
       lastRPE: lastSet.actualRPE,
