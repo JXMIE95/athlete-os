@@ -515,21 +515,25 @@ export function calculateAdaptation(
 
   applyDimensionExposure(updated, exerciseOutcomes, summary.completionRate);
 
+  // Apply the existing daily decay for actual elapsed rest days, not just sessions.
+  const lastCompleted = input.progress.sessionHistory[0]?.completedAt;
+  const elapsedDays = lastCompleted ? Math.max(1, (Date.parse(input.result.completedAt) - Date.parse(lastCompleted)) / 86400000) : 1;
+  const restedFatigue = Math.max(0, previous.fatigue - FATIGUE_DECAY_PER_DAY * Math.max(0, (Number.isFinite(elapsedDays) ? elapsedDays : 1) - 1));
   const fatigueAdded = calculateFatigue({
     sessionDuration: input.result.session.duration,
     averageRPE: summary.averageRPE,
     completionRate: summary.completionRate,
     exerciseOutcomes,
-    previousFatigue: previous.fatigue,
+    previousFatigue: restedFatigue,
     readinessStatus: readiness.status,
-  }) - previous.fatigue;
+  }) - restedFatigue;
 
   updated.fatigue = calculateFatigue({
     sessionDuration: input.result.session.duration,
     averageRPE: summary.averageRPE,
     completionRate: summary.completionRate,
     exerciseOutcomes,
-    previousFatigue: previous.fatigue,
+    previousFatigue: restedFatigue,
     readinessStatus: readiness.status,
   });
 
