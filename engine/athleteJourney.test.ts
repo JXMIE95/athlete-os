@@ -22,7 +22,7 @@ describe("Longitudinal athlete journeys", () => {
   ])("$weeks weeks — $scenario", ({ weeks, scenario }) => {
     const athlete = structuredClone(DEFAULT_ATHLETE);
     if (scenario === "beginner") athlete.trainingAge = "beginner";
-    if (scenario === "limited equipment") athlete.equipment = ["bodyweight"];
+    if (scenario === "limited equipment") athlete.equipmentAccess = ["bodyweight", "none"];
     let progress: AthleteProgress = {
       objectives: [], trainingDebt: [], sessionHistory: [], exercisePerformance: {},
     };
