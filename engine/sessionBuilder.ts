@@ -44,7 +44,7 @@ import {
 } from "./trainingDebtEngine";
 import type { SessionComponent } from "../types/sessionBlueprint";
 import { buildFoundationWeekSession } from "./foundationWeekSession";
-import { shouldUseFoundationWeek } from "./foundationWeekProgress";
+import { shouldUseFoundationWeek, completedFoundationSessions } from "./foundationWeekProgress";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleSessionExercises } from "./sessionAssembly";
@@ -200,7 +200,7 @@ export function buildSession({
   missedSessions = [],
   persistedDebt = [],
   onboarding,
-  foundationSessionsCompleted = sessionHistory.length,
+  foundationSessionsCompleted = completedFoundationSessions(sessionHistory, evaluatedAt),
   excludeExerciseIds: extraExcludeIds,
   buildContext,
   patternStress = {},
