@@ -298,10 +298,12 @@ export async function restartOnboarding(): Promise<void> {
 export async function signOut(): Promise<void> {
   const { createClient } = await import("./supabase/client");
   const supabase = createClient();
-  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
   clearAthleteProfile();
   progressCache = null;
   if (typeof window !== "undefined") {
     localStorage.removeItem(PROGRESS_KEY);
+    for (const key of ["athlete-check-in", "athlete-session", "athlete-decision", "athlete-set-logs", "athlete-result-id"]) sessionStorage.removeItem(key);
   }
 }
