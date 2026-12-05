@@ -746,6 +746,23 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.notes = `${prescription.notes ?? ""} Conditioning shortened — aerobic flush only.`.trim();
   }
 
+  // RULE: MB-016 — mobility is controlled, never explosive.
+  if (graphMeta.category === "mobility") {
+    if (prescription.tempo?.includes("X")) prescription.tempo = "3111";
+    prescription.notes = `${prescription.notes ?? ""} Move slowly through comfortable, controlled range.`.trim();
+  }
+  // RULE: CD-004, CD-015 — aerobic intensity and time budget.
+  if (graphMeta.isConditioningSlot && !graphMeta.isPowerSlot) {
+    if (input.requirement.intent === "develop_capacity" || d.readinessTier === "red") {
+      prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "red" ? 4 : 6);
+    }
+    const minutes = prescription.duration?.match(/^(\d+)\s*min$/i);
+    if (minutes && d.availableMinutes < 60) {
+      prescription.duration = `${Math.min(Number(minutes[1]), Math.max(1, Math.floor(d.availableMinutes * 0.35)))} min`;
+      prescription.estimatedMinutes = estimateMinutes(prescription);
+    }
+  }
+
   // RULE: PW-006, PW-007, PW-020 — enforce after all goal overrides.
   if (graphMeta.isPowerSlot) {
     prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "green" ? 6 : 5);
