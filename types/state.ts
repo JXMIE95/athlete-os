@@ -25,4 +25,6 @@ export type AthleteState = {
   illnessSeverity?: number;
   hydration?: number;
   workloadToday?: number;
+  /** Athlete requests a lower-volume session today. */
+  deloadRequested?: boolean;
 };
