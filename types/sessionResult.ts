@@ -18,6 +18,8 @@ export type CompletedSessionResult = {
   readinessStatus?: "green" | "amber" | "red";
   setLogs: SessionSetLogs;
   summary: SessionResultSummary;
+  /** Completion of prescribed training work, excluding preparation. */
+  missionSummary?: SessionResultSummary;
 };
 
 export type ExercisePerformanceRecord = {
