@@ -78,7 +78,7 @@ export function buildDecision({
     };
   }
 
-  const debtSnapshot = calculateTrainingDebt({ objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: sessionHistory, persistedDebt: trainingDebt } });
+  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: sessionHistory, persistedDebt: trainingDebt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
     score += debtBoostForObjective(objective.id, trainingDebt);
