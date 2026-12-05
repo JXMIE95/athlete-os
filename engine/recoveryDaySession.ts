@@ -10,7 +10,7 @@ import type { CompletedSessionResult } from "../types/sessionResult";
 import type { AthleteState } from "../types/state";
 import { calculateReadiness, type ReadinessReport } from "./readiness";
 import { enrichSessionExercises } from "./sessionCoaching";
-import { estimateSessionMinutes } from "./sessionDensity";
+import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
 import { getActivePainAreas } from "./painAdaptation";
 
 export const RECOVERY_OBJECTIVE_ID = "recovery-movement";
@@ -203,7 +203,7 @@ export function buildRecoveryDaySession({
   const focus = inferRecoveryFocus(sessionHistory);
   const slots = buildRecoverySlots(athlete, state, focus, readiness);
   const used = new Set<string>();
-  const exercises: SessionExercise[] = [];
+  let exercises: SessionExercise[] = [];
   const reasons: string[] = [
     "Recovery day — optional mobility and easy movement session.",
     `Readiness ${readiness.score}/100 (${readiness.status}).`,
@@ -236,10 +236,10 @@ export function buildRecoveryDaySession({
     }
   }
 
-  const duration = Math.min(
-    35,
-    Math.max(15, estimateSessionMinutes(exercises))
-  );
+  const fitted = fitSessionToTimeBudget(exercises, Math.min(35, state.availableMinutes));
+  exercises = fitted.exercises;
+  reasons.push(...fitted.reasons);
+  const duration = estimateSessionMinutes(exercises);
 
   const focusLabel =
     focus === "lower"
