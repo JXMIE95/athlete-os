@@ -1,0 +1,1 @@
+REVOKE ALL PRIVILEGES ON TABLE public.profiles, public.athletes, public.athlete_progress, public.check_ins, public.session_results FROM PUBLIC, anon; REVOKE TRUNCATE, REFERENCES, TRIGGER ON TABLE public.profiles, public.athletes, public.athlete_progress, public.check_ins, public.session_results FROM authenticated;
