@@ -183,6 +183,10 @@ function scoreExercise(
   const factors: string[] = [];
   const restriction = explosiveRestriction(exercise, graph, context.state, context.readiness);
   if (restriction) return { exercise, score: -1000, factors: [restriction] };
+  if (["develop_capacity", "improve_mobility", "restore_recovery"].includes(context.missionIntent) &&
+      (graph.prescriptionCategory === "power" || ["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern))) {
+    return { exercise, score: -1000, factors: ["explosive work does not serve a low-stress mission"] };
+  }
   let score = 0;
 
   if (graphPatternMatches(graph, requirement.pattern)) {
@@ -621,7 +625,8 @@ export function selectExercisesForBlueprint(
 
     slots.push({
       exercise: selection.exercise,
-      requirement,
+      requirement: { ...requirement, componentKind: component.kind,
+        priority: component.filler || component.optional ? "optional" : requirement.priority },
       selectionReason: selection.reasons.join(" "),
     });
   }
