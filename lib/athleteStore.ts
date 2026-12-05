@@ -28,6 +28,12 @@ import {
 const PROGRESS_KEY = "athlete-progress";
 const ATHLETE_KEY = "athlete-profile";
 
+let storageOwner: string | null = null;
+function scopedKey(key: string): string { return `${key}:${storageOwner ?? 'guest'}`; }
+function selectStorageOwner(userId: string | null): void {
+  if (storageOwner !== userId) { athleteCache = null; progressCache = null; storageOwner = userId; }
+}
+
 let athleteCache: Athlete | null = null;
 let progressCache: AthleteProgress | null = null;
 
@@ -63,7 +69,7 @@ export async function alignProgressWithAthlete(
 
 function loadAthleteFromLocalStorage(): Athlete | null {
   if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem(ATHLETE_KEY);
+  const raw = localStorage.getItem(scopedKey(ATHLETE_KEY));
   if (!raw) return null;
   try {
     return JSON.parse(raw) as Athlete;
@@ -74,7 +80,7 @@ function loadAthleteFromLocalStorage(): Athlete | null {
 
 function loadProgressFromLocalStorage(): AthleteProgress | null {
   if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem(PROGRESS_KEY);
+  const raw = localStorage.getItem(scopedKey(PROGRESS_KEY));
   if (!raw) return null;
   try {
     return JSON.parse(raw) as AthleteProgress;
@@ -85,18 +91,19 @@ function loadProgressFromLocalStorage(): AthleteProgress | null {
 
 function saveAthleteToLocalStorage(athlete: Athlete): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(ATHLETE_KEY, JSON.stringify(athlete));
+  localStorage.setItem(scopedKey(ATHLETE_KEY), JSON.stringify(athlete));
   athleteCache = athlete;
 }
 
 function saveProgressToLocalStorage(progress: AthleteProgress): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
+  localStorage.setItem(scopedKey(PROGRESS_KEY), JSON.stringify(progress));
   progressCache = progress;
 }
 
 export async function loadAthlete(): Promise<Athlete | null> {
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (!userId) {
     athleteCache = loadAthleteFromLocalStorage();
     return athleteCache;
@@ -115,6 +122,7 @@ export async function loadAthlete(): Promise<Athlete | null> {
 
 export async function saveAthlete(athlete: Athlete): Promise<void> {
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (userId) await upsertAthlete(userId, athlete);
   saveAthleteToLocalStorage(athlete);
   if (!userId) return;
@@ -129,6 +137,7 @@ export async function saveAthlete(athlete: Athlete): Promise<void> {
 
 export async function loadAthleteProgress(): Promise<AthleteProgress> {
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (!userId) {
     progressCache = loadProgressFromLocalStorage() ?? createInitialProgress();
     return progressCache;
@@ -152,6 +161,7 @@ export async function saveAthleteProgress(
   progress: AthleteProgress
 ): Promise<void> {
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (userId) await upsertAthleteProgress(userId, progress);
   saveProgressToLocalStorage(progress);
 }
@@ -195,6 +205,7 @@ export async function completeSession({
     blueprintId: blueprintId ?? progress.adaptation?.blueprintId ?? "strength",
   });
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (userId) {
     const persistedResult = outcome.progress.sessionHistory.find(entry => entry.id === result.id) ?? result;
     const saved = await saveCompletedSession(persistedResult, outcome.progress, progress);
@@ -227,11 +238,12 @@ export function getCachedProgress(): AthleteProgress {
 
 export async function resetAthleteProgress(): Promise<void> {
   if (typeof window !== "undefined") {
-    localStorage.removeItem(PROGRESS_KEY);
+    localStorage.removeItem(scopedKey(PROGRESS_KEY));
   }
   progressCache = createInitialProgress();
 
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (userId) {
     await upsertAthleteProgress(userId, progressCache);
   }
@@ -246,7 +258,7 @@ export async function getLastSessionResult(): Promise<
 
 export function clearAthleteProfile(): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(ATHLETE_KEY);
+  localStorage.removeItem(scopedKey(ATHLETE_KEY));
   athleteCache = null;
 }
 
@@ -261,10 +273,11 @@ export async function restartOnboarding(): Promise<void> {
   progressCache = createInitialProgress();
 
   if (typeof window !== "undefined") {
-    localStorage.removeItem(PROGRESS_KEY);
+    localStorage.removeItem(scopedKey(PROGRESS_KEY));
   }
 
   const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (userId) {
     await deleteAthlete(userId);
     await upsertAthleteProgress(userId, createInitialProgress());
@@ -274,12 +287,14 @@ export async function restartOnboarding(): Promise<void> {
 export async function signOut(): Promise<void> {
   const { createClient } = await import("./supabase/client");
   const supabase = createClient();
+  selectStorageOwner(await getCurrentUserId());
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
   clearAthleteProfile();
   progressCache = null;
   if (typeof window !== "undefined") {
-    localStorage.removeItem(PROGRESS_KEY);
+    localStorage.removeItem(scopedKey(PROGRESS_KEY));
     for (const key of ["athlete-check-in", "athlete-session", "athlete-decision", "athlete-set-logs", "athlete-result-id"]) sessionStorage.removeItem(key);
   }
+  selectStorageOwner(null);
 }
