@@ -642,8 +642,8 @@ export function assignWeeklyObjectiveSlots(
   const lastExposure = (id: string) => sessionHistory.find(entry => entry.objectiveId === id)?.completedAt;
   const debtBoost = (id: string) => {
     const last = lastExposure(id);
-    const days = last ? Math.max(0, (now.getTime() - Date.parse(last)) / 86400000) : 14;
-    return Math.min(100, Math.max(0, days - 7) * 5);
+    const days = last ? Math.max(0, (now.getTime() - Date.parse(last)) / 86400000) : 28;
+    return Math.min(150, Math.max(0, days - 7) * 8);
   };
   const sorted = [...objectives].sort((a,b) =>
     b.priority + b.urgency + debtBoost(b.id) - a.priority - a.urgency - debtBoost(a.id));
