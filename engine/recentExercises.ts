@@ -30,26 +30,18 @@ export function recentExerciseIdsFromHistory(
   const now = options?.now ?? new Date();
   const weekStart = startOfWeek(now);
   const ids = new Set<string>();
-  const sorted = [...sessionHistory].sort(
-    (a, b) =>
-      new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
-  );
+  const sorted = sessionHistory.filter(entry => {
+    const at = Date.parse(entry.completedAt);
+    return Number.isFinite(at) && at <= now.getTime() &&
+      (!options?.sameWeekOnly || at >= weekStart.getTime()) &&
+      (options?.withinDays === undefined || now.getTime() - at <= options.withinDays * 86_400_000);
+  }).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
 
   const limited = options?.maxSessions
     ? sorted.slice(0, options.maxSessions)
     : sorted;
 
   for (const entry of limited) {
-    const completed = new Date(entry.completedAt);
-
-    if (options?.sameWeekOnly && completed < weekStart) continue;
-
-    if (options?.withinDays !== undefined) {
-      const ms =
-        now.getTime() - completed.getTime();
-      if (ms > options.withinDays * 24 * 60 * 60 * 1000) continue;
-    }
-
     for (const id of exerciseIdsFromSession([entry])) {
       ids.add(id);
     }
