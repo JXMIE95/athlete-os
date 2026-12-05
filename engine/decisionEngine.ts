@@ -78,7 +78,7 @@ export function buildDecision({
   if (candidates.length === 0) {
     return {
       chosenObjective: {
-        id: "mobility", name: "Recovery and mobility", intent: "restore_recovery",
+        id: "recovery-movement", name: "Recovery and mobility", intent: "restore_recovery",
         priority: 1, urgency: 1, fatigueCost: 1, recoveryCost: 1,
         canMerge: false, canSplit: false, canCarryForward: false, status: "pending",
       },
