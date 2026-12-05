@@ -1,5 +1,6 @@
 import type { SessionComponentKind } from "../types/sessionBlueprint";
 import type { Exercise } from "../types/exercise";
+import { resolveExercise } from "./exerciseGraph";
 import type {
   AthleticQuality,
   BlueprintId,
@@ -180,14 +181,12 @@ function sessionExposure(
       const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed").length;
       if (ex.category !== "warmup" && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
         // A movement pattern alone does not establish its training stimulus.
-        if (ex.category === "strength") qualities.add("strength");
-        if (ex.category === "power") qualities.add("power");
-        if (ex.category === "conditioning") {
-          qualities.add("endurance");
+        const graph = resolveExercise(ex).graph;
+        qualities.add(graph.primaryAthleticQuality);
+        // Secondary qualities are not automatically credited as a full training stimulus.
+        if (graph.primaryAthleticQuality === "endurance" && ex.category === "conditioning") {
           qualities.add("work_capacity");
         }
-        if (ex.category === "mobility") qualities.add("mobility");
-        if (ex.category === "skill") qualities.add("skill");
         categories.add(ex.category);
         categories.add(canonicalPattern(ex.movementPattern));
         for (const pattern of exercisePatterns(ex)) {
