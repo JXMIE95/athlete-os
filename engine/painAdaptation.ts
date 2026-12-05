@@ -54,6 +54,7 @@ function activationPrescription(exercise: Exercise): Prescription {
       sets: 2,
       duration: "45 sec",
       rest: "30 sec",
+      estimatedMinutes: 2,
       notes: "Slow, controlled activation. Stop before pain increases.",
     };
   }
@@ -63,6 +64,7 @@ function activationPrescription(exercise: Exercise): Prescription {
       sets: 2,
       reps: "12-15",
       rest: "45 sec",
+      estimatedMinutes: 3,
       targetRPE: 4,
       notes: "Light activation work. Quality and blood flow, not fatigue.",
     };
@@ -72,6 +74,7 @@ function activationPrescription(exercise: Exercise): Prescription {
     sets: 2,
     reps: "10-12",
     rest: "45 sec",
+    estimatedMinutes: 3,
     targetRPE: 5,
     notes: "Activation set. Move well, stay submaximal.",
   };
