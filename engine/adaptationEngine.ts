@@ -184,13 +184,13 @@ export function calculateFatigue(input: FatigueInput): number {
 
   const rpeLoad = input.averageRPE ?? 6;
   const durationLoad = clamp(input.sessionDuration / 60, 0.4, 1.4);
-  const completionLoad = 1 - input.completionRate * 0.15;
+  const completionLoad = clamp(input.completionRate, 0, 1);
 
   let sessionLoad = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
 
   for (const outcome of input.exerciseOutcomes) {
-    if (outcome.category === "power" || outcome.pattern === "sprint") {
-      sessionLoad += 2;
+    if (!outcome.skipped && (outcome.category === "power" || outcome.pattern === "sprint")) {
+      sessionLoad += 2 * clamp(outcome.setsCompleted / Math.max(1, outcome.setsExpected), 0, 1);
     }
   }
 
@@ -219,11 +219,12 @@ export function calculateProgression(input: ProgressionInput): ProgressionFlag[]
   const flags: ProgressionFlag[] = [];
 
   const exceeded = input.exerciseOutcomes.filter((o) => o.exceededPrescription);
-  if (exceeded.length >= 2 || (input.completionRate >= 0.85 && (input.averageRPE ?? 10) <= 7)) {
+  const strengthExceeded = exceeded.filter(o => o.category === "strength" || o.category === "accessory");
+  if (strengthExceeded.length >= 2) {
     flags.push({
       dimension: "strength",
       message: "Exceeded prescription comfortably — progression readiness increased.",
-      confidence: exceeded.length >= 2 ? 0.75 : 0.55,
+      confidence: 0.75,
     });
   }
 
