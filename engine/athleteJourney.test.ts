@@ -55,6 +55,7 @@ describe("Longitudinal athlete journeys", () => {
           sessionsLast7Days: progress.sessionHistory.filter(s => Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000).length,
           lowerBodySessionsLast3: progress.sessionHistory.slice(0, 3).filter(s => s.objectiveId === "lower-force").length,
           fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
+          accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * Math.max(0, (Date.parse(completedAt) - Date.parse(progress.sessionHistory[0]?.completedAt ?? completedAt)) / 86400000)),
         });
         if (readiness.status === "red") redDays++;
         const recentHardSessions = progress.sessionHistory.filter(s =>
