@@ -81,3 +81,40 @@ describe("deload and low-stress mission rules", () => {
     }
   });
 });
+
+describe("recovery and overload safeguards", () => {
+  it("does not make an already-completed weekly mission incomplete by logging extra recovery", () => {
+    const objectives = WEEKLY_OBJECTIVES.map(o => ({ ...o, status: "completed" as const }));
+    const decision = buildDecision({ athlete, state, objectives, readinessOverride: { ...green, deloadRequired: true }, evaluatedAt: date });
+    expect(decision.chosenObjective.id).toBe("recovery-movement");
+    const { session } = buildSession({ athlete, state, mission: decision.chosenObjective, readinessOverride: decision.readiness, evaluatedAt: date });
+    expect(session.isRecoverySession).toBe(true);
+    expect(session.isDeloadSession).toBe(true);
+    expect(session.exercises.length).toBeGreaterThan(0);
+    expect(session.exercises.every(e => e.prescription.targetRPE === 3)).toBe(true);
+  });
+
+  it("keeps low-stress deload capacity work free of loaded accessory circuits", () => {
+    const { session } = buildSession({ athlete, state, mission: capacity, readinessOverride: { ...green, deloadRequired: true }, evaluatedAt: date });
+    expect(session.exercises.some(e => e.exercise.category === "conditioning")).toBe(true);
+    expect(session.exercises.filter(e => !e.preparation && !e.rampSet && e.sessionPhase !== "raise" && e.sessionPhase !== "activate")
+      .some(e => e.exercise.movementPattern === "carry" || e.exercise.movementPattern === "core")).toBe(false);
+  });
+
+  it("holds power load on undershoot and reduces it when previous effort exceeds RPE 6", () => {
+    const power = Object.values(EXERCISES).find(e => e.category === "power")!;
+    const input = { exercise: power, athlete, state, readiness: green, performance: { ...performance, exerciseId: power.id }, blueprintId: "performance" as const };
+    const low = prescribeExerciseLegacy(input).prescription;
+    expect(low.targetWeight).toBe(50);
+    const high = prescribeExerciseLegacy({ ...input, performance: { ...input.performance, lastRPE: 6.5 } }).prescription;
+    expect(high.targetWeight).toBeLessThan(50);
+  });
+
+  it("caps final beginner strength RPE despite goal and prior effort bonuses", () => {
+    const input = { exercise, athlete: { ...athlete, trainingAge: "beginner" as const, goals: ["build_muscle" as const] }, state,
+      readiness: green, performance, mission: strength, blueprintId: "hypertrophy" as const };
+    expect(prescribeExerciseLegacy(input).prescription.targetRPE).toBeLessThanOrEqual(7);
+    const painful = { ...state, pain: { ...state.pain, knee: { hasPain: true, severity: 5 } } };
+    expect(prescribeExerciseLegacy({ ...input, state: painful }).prescription.targetRPE).toBeLessThanOrEqual(6);
+  });
+});
