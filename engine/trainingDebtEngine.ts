@@ -438,7 +438,7 @@ export function calculateMovementDebt(
   requirements: MovementRequirement[] = [],
   blueprintId: BlueprintId
 ): MovementPatternDebt {
-  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
+  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt)) && (!history.evaluatedAt || !Number.isFinite(Date.parse(history.evaluatedAt)) || Date.parse(s.completedAt) <= Date.parse(history.evaluatedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const movementDebt: MovementPatternDebt = {};
 
@@ -530,7 +530,7 @@ export function calculateQualityDebt(
   history: SessionHistorySummary,
   movementDebt: MovementPatternDebt
 ): QualityDebt {
-  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
+  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt)) && (!history.evaluatedAt || !Number.isFinite(Date.parse(history.evaluatedAt)) || Date.parse(s.completedAt) <= Date.parse(history.evaluatedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const qualityDebt: QualityDebt = {};
   if (sessions.length > 0) {
