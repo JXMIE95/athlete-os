@@ -548,6 +548,7 @@ export function buildSession({
       title: `${athlete.name}'s ${sessionBlueprint.name}`,
       mission: `Today we are focusing on ${mission.name}.`,
       duration: sessionMinutes,
+      isDeloadSession: readiness.deloadRequired === true,
       focus: [mission.name, sessionBlueprint.name, "coach-built"],
       exercises,
       sessionIntro: assembled.sessionIntro,
