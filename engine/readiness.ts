@@ -26,6 +26,7 @@ export type ReadinessContext = {
   sessionsLast7Days?: number;
   lowerBodySessionsLast3?: number;
   fatigueAccumulationRate?: number;
+  accumulatedFatigue?: number;
 };
 
 export function calculateReadiness(state: AthleteState, context?: ReadinessContext): ReadinessReport {
@@ -103,6 +104,11 @@ export function calculateReadiness(state: AthleteState, context?: ReadinessConte
   // Match the advanced readiness blend's fatigue contribution (0.15 × 0.7).
   score -= historicalFatigue * 0.105;
 
+  // Existing adaptation thresholds: high accumulated fatigue limits readiness.
+  if ((context?.accumulatedFatigue ?? 0) >= 70) {
+    score = Math.min(score - 8, 74);
+    limitingFactors.push("Accumulated training fatigue");
+  }
   const finalScore = Math.round(clamp(score, 0, 100));
 
   return {
