@@ -379,6 +379,18 @@ function scoreExercise(
     }
   }
 
+  // RULE: RG-002, RG-006 — repeated excessive effort favours an established easier variation.
+  const regressionSource = Object.values(EXERCISES).find(previous =>
+    (context.exercisePerformance?.[previous.id]?.consecutiveOverTarget ?? 0) >= 2 &&
+    previous.regressionOptions?.includes(exercise.id) &&
+    previous.category === exercise.category &&
+    previous.movementPattern === exercise.movementPattern &&
+    graphMatchesIntent(graph, requirement.intent) &&
+    graphFor(previous).difficulty > graph.difficulty);
+  if (regressionSource) {
+    score += 35;
+    factors.push("established regression after repeated excessive effort");
+  }
   // RULE: PR-015 — established progression options only, after three successful exposures.
   if (context.readiness.status === "green" && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4)) {
     const source = Object.values(EXERCISES).find(previous =>
