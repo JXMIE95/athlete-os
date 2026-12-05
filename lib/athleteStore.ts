@@ -192,6 +192,8 @@ export async function completeSession({
   athlete,
   state,
   blueprintId,
+  resultId,
+  readinessStatus,
 }: {
   session: TrainingSession;
   objectiveId: string;
@@ -200,18 +202,20 @@ export async function completeSession({
   athlete?: Athlete;
   state?: AthleteState;
   blueprintId?: BlueprintId;
+  resultId?: string;
+  readinessStatus?: CompletedSessionResult['readinessStatus'];
 }): Promise<SessionCompletionOutcome> {
   const progress = await loadAthleteProgress();
   const resolvedAthlete =
     athlete ?? (await loadAthlete()) ?? getAthleteOrDefault();
   const resolvedState = state ?? TODAY_STATE;
 
-  const result: CompletedSessionResult = buildCompletedSessionResult({
+  const result: CompletedSessionResult = { ...buildCompletedSessionResult({
     session,
     objectiveId,
     objectiveName,
     setLogs,
-  });
+  }), ...(resultId ? { id: resultId } : {}), readinessStatus };
 
   const outcome = processSessionCompletion(progress, result, {
     athlete: resolvedAthlete,
