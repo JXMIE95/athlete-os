@@ -568,7 +568,7 @@ function loadPercentFor(
 
 function estimateMinutes(prescription: Prescription): number {
   if (prescription.duration) {
-    const match = prescription.duration.match(/(\d+)/);
+    const match = prescription.duration.match(/^(\d+)\s*min$/i);
     return match ? Number(match[1]) : 5;
   }
 
@@ -739,7 +739,7 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     if (prescription.duration) {
       const match = prescription.duration.match(/(\d+)/);
       if (match) {
-        const mins = Math.max(10, Math.round(Number(match[1]) * 0.7));
+        const mins = Math.max(1, Math.round(Number(match[1]) * 0.7));
         prescription.duration = `${mins} min`;
       }
     }
