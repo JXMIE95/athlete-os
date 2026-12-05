@@ -34,6 +34,13 @@ function selectStorageOwner(userId: string | null): void {
   if (storageOwner !== userId) { athleteCache = null; progressCache = null; storageOwner = userId; }
 }
 
+async function assertCurrentOwner(expectedOwner: string | null): Promise<void> {
+  const currentOwner = await getCurrentUserId();
+  if (currentOwner !== expectedOwner || storageOwner !== expectedOwner) {
+    throw new Error("Account changed while loading or saving athlete data");
+  }
+}
+
 let athleteCache: Athlete | null = null;
 let progressCache: AthleteProgress | null = null;
 
@@ -110,6 +117,7 @@ export async function loadAthlete(): Promise<Athlete | null> {
   }
 
   const remote = await fetchAthlete(userId);
+  await assertCurrentOwner(userId);
   if (remote) {
     athleteCache = normalizeAthlete(remote);
     saveAthleteToLocalStorage(athleteCache);
@@ -123,16 +131,17 @@ export async function loadAthlete(): Promise<Athlete | null> {
 export async function saveAthlete(athlete: Athlete): Promise<void> {
   const userId = await getCurrentUserId();
   selectStorageOwner(userId);
-  if (userId) await upsertAthlete(userId, athlete);
+  if (userId) {
+    await upsertAthlete(userId, athlete);
+    await assertCurrentOwner(userId);
+  }
   saveAthleteToLocalStorage(athlete);
   if (!userId) return;
 
-  const progress = await loadAthleteProgress();
-  if (progress.sessionHistory.length === 0 && progress.objectives.every(
-    (objective) => objective.status === "pending"
-  )) {
-    await upsertAthleteProgress(userId, progress);
-  }
+  // Loading progress initializes a missing row. Never rewrite an existing
+  // snapshot solely because the profile was edited.
+  await loadAthleteProgress();
+  await assertCurrentOwner(userId);
 }
 
 export async function loadAthleteProgress(): Promise<AthleteProgress> {
@@ -144,6 +153,7 @@ export async function loadAthleteProgress(): Promise<AthleteProgress> {
   }
 
   const remote = await fetchAthleteProgress(userId);
+  await assertCurrentOwner(userId);
   if (remote) {
     progressCache = remote;
     saveProgressToLocalStorage(remote);
@@ -151,8 +161,8 @@ export async function loadAthleteProgress(): Promise<AthleteProgress> {
   }
 
   const initial = createInitialProgress();
-  progressCache = initial;
   await upsertAthleteProgress(userId, initial);
+  await assertCurrentOwner(userId);
   saveProgressToLocalStorage(initial);
   return initial;
 }
@@ -162,7 +172,10 @@ export async function saveAthleteProgress(
 ): Promise<void> {
   const userId = await getCurrentUserId();
   selectStorageOwner(userId);
-  if (userId) await upsertAthleteProgress(userId, progress);
+  if (userId) {
+    await upsertAthleteProgress(userId, progress);
+    await assertCurrentOwner(userId);
+  }
   saveProgressToLocalStorage(progress);
 }
 
@@ -211,6 +224,7 @@ export async function completeSession({
   if (userId) {
     const persistedResult = outcome.progress.sessionHistory.find(entry => entry.id === result.id) ?? result;
     const saved = await saveCompletedSession(persistedResult, outcome.progress, progress);
+    await assertCurrentOwner(userId);
     if (!saved) {
       return { progress: await loadAthleteProgress(), messages: ["Session already saved."] };
     }
@@ -241,14 +255,12 @@ export function getCachedProgress(): AthleteProgress {
 export async function resetAthleteProgress(): Promise<void> {
   const userId = await getCurrentUserId();
   selectStorageOwner(userId);
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(scopedKey(PROGRESS_KEY));
-  }
-  progressCache = createInitialProgress();
-
+  const initial = createInitialProgress();
   if (userId) {
-    await upsertAthleteProgress(userId, progressCache);
+    await upsertAthleteProgress(userId, initial);
+    await assertCurrentOwner(userId);
   }
+  saveProgressToLocalStorage(initial);
 }
 
 export async function getLastSessionResult(): Promise<
@@ -265,8 +277,11 @@ export function clearAthleteProfile(): void {
 }
 
 export async function resetAllAthleteData(): Promise<void> {
-  clearAthleteProfile();
+  const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   await resetAthleteProgress();
+  await assertCurrentOwner(userId);
+  clearAthleteProfile();
 }
 
 /** Clear profile + progress (local + cloud) and return to onboarding */
