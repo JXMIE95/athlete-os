@@ -15,6 +15,7 @@ export type CompletedSessionResult = {
   session: TrainingSession;
   objectiveId: string;
   objectiveName: string;
+  readinessStatus?: "green" | "amber" | "red";
   setLogs: SessionSetLogs;
   summary: SessionResultSummary;
 };
