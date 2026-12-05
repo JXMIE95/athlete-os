@@ -1,3 +1,4 @@
+import { isPreparationExercise } from "../lib/sessionSets";
 import type { SessionComponentKind } from "../types/sessionBlueprint";
 import type { Exercise } from "../types/exercise";
 import { resolveExercise } from "./exerciseGraph";
@@ -185,7 +186,7 @@ function sessionExposure(
         .filter(l => Number.isInteger(l.setNumber) && l.setNumber >= 1 && l.setNumber <= expectedSets)
         .map(l => [l.setNumber, l]));
       const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed").length;
-      if (ex.category !== "warmup" && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
+      if (!isPreparationExercise(sessionExercise) && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
         // A movement pattern alone does not establish its training stimulus.
         const graph = resolveExercise(ex).graph;
         creditQuality(graph.primaryAthleticQuality, completedAt);
