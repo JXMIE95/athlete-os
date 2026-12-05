@@ -438,7 +438,7 @@ export function calculateMovementDebt(
   requirements: MovementRequirement[] = [],
   blueprintId: BlueprintId
 ): MovementPatternDebt {
-  const sessions = history.completedSessions.slice(0, LOOKBACK_SESSIONS);
+  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const movementDebt: MovementPatternDebt = {};
 
@@ -467,7 +467,7 @@ export function calculateMovementDebt(
   }
 
   for (const pattern of requiredPatterns) {
-    const stale = stalenessDebt(pattern, exposure.lastPatternAt);
+    const stale = stalenessDebt(pattern, exposure.lastPatternAt, sessions.length ? Date.parse(sessions[0].completedAt) : Date.now());
     if (stale > 0) addDebt(movementDebt, pattern, stale);
   }
 
@@ -530,7 +530,7 @@ export function calculateQualityDebt(
   history: SessionHistorySummary,
   movementDebt: MovementPatternDebt
 ): QualityDebt {
-  const sessions = history.completedSessions.slice(0, LOOKBACK_SESSIONS);
+  const sessions = [...history.completedSessions].filter(s => Number.isFinite(Date.parse(s.completedAt))).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const qualityDebt: QualityDebt = {};
   if (sessions.length > 0) {
