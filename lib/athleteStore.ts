@@ -221,7 +221,7 @@ export async function completeSession({
   const userId = await getCurrentUserId();
   if (userId) {
     const persistedResult = outcome.progress.sessionHistory.find(entry => entry.id === result.id) ?? result;
-    const saved = await saveCompletedSession(persistedResult, outcome.progress);
+    const saved = await saveCompletedSession(persistedResult, outcome.progress, progress);
     if (!saved) {
       return { progress: await loadAthleteProgress(), messages: ["Session already saved."] };
     }
