@@ -174,6 +174,7 @@ export function Dashboard() {
       state,
       objectives: progress.objectives,
       trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory,
+      evaluatedAt: new Date().toISOString(),
     };
 
     if (isTodayTrainingDay && todayPlanDay?.mission) {
