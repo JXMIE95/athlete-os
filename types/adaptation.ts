@@ -102,6 +102,7 @@ export type SessionExerciseOutcome = {
   exerciseId: string;
   pattern: MovementPattern;
   category: string;
+  preparation?: boolean;
   completed: boolean;
   skipped: boolean;
   setsCompleted: number;
