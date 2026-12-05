@@ -252,15 +252,20 @@ export function getCachedProgress(): AthleteProgress {
   return progressCache ?? loadProgressFromLocalStorage() ?? createInitialProgress();
 }
 
-export async function resetAthleteProgress(): Promise<void> {
-  const userId = await getCurrentUserId();
-  selectStorageOwner(userId);
+async function resetProgressForOwner(userId: string | null): Promise<void> {
+  await assertCurrentOwner(userId);
   const initial = createInitialProgress();
   if (userId) {
     await upsertAthleteProgress(userId, initial);
     await assertCurrentOwner(userId);
   }
   saveProgressToLocalStorage(initial);
+}
+
+export async function resetAthleteProgress(): Promise<void> {
+  const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
+  await resetProgressForOwner(userId);
 }
 
 export async function getLastSessionResult(): Promise<
@@ -279,7 +284,7 @@ export function clearAthleteProfile(): void {
 export async function resetAllAthleteData(): Promise<void> {
   const userId = await getCurrentUserId();
   selectStorageOwner(userId);
-  await resetAthleteProgress();
+  await resetProgressForOwner(userId);
   await assertCurrentOwner(userId);
   clearAthleteProfile();
 }
