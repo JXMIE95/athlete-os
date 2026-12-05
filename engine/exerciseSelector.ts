@@ -381,7 +381,7 @@ function scoreExercise(
     factors.push("established regression after repeated excessive effort");
   }
   // RULE: PR-015 — established progression options only, after three successful exposures.
-  if (context.readiness.status === "green" && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4)) {
+  if (context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4)) {
     const source = Object.values(EXERCISES).find(previous =>
       (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
       newerThanCandidate(previous.id) &&
