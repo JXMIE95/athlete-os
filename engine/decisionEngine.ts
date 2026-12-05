@@ -1,3 +1,4 @@
+import { selectBlueprint, buildBlueprintDecisionInput } from "./blueprintEngine";
 import type { Athlete } from "../types/athlete";
 import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
@@ -83,7 +84,7 @@ export function buildDecision({
   const parsedEvaluation = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
   const cutoff = Number.isFinite(parsedEvaluation) ? parsedEvaluation : Infinity;
   const validHistory = sessionHistory.filter(s => Number.isFinite(Date.parse(s.completedAt)) && Date.parse(s.completedAt) <= cutoff).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
-  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
+  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: selectBlueprint(buildBlueprintDecisionInput(athlete, state)).blueprintId, history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
     score += debtBoostForObjective(objective.id, trainingDebt);
