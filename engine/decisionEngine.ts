@@ -24,6 +24,8 @@ type BuildDecisionInput = {
   objectives: TrainingObjective[];
   trainingDebt?: TrainingDebt[];
   readinessOverride?: ReadinessReport;
+  recentHardSessions?: number;
+  consecutiveRedSessions?: number;
 };
 
 function hasPainAtOrAbove(
@@ -51,9 +53,15 @@ export function buildDecision({
   objectives,
   trainingDebt = [],
   readinessOverride,
+  recentHardSessions = 0,
+  consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
   const readiness = readinessOverride ?? calculateReadiness(state);
-  const candidates = activeObjectives(objectives);
+  // RULE: FM-024, FM-033. Recovery takes priority over accumulated hard work.
+  const recoveryRequired = recentHardSessions >= 3 || (readiness.status === "red" && consecutiveRedSessions >= 1);
+  const recoveryCandidates = objectives.filter(o => (o.status === "pending" || o.status === "deferred") &&
+    (o.intent === "develop_capacity" || o.intent === "improve_mobility" || o.intent === "restore_recovery"));
+  const candidates = recoveryRequired ? recoveryCandidates : activeObjectives(objectives);
   if (candidates.length === 0) {
     return {
       chosenObjective: {
@@ -126,6 +134,7 @@ export function buildDecision({
   const chosen = scoredObjectives.sort((a, b) => b.score - a.score)[0];
   const debtLeader = highestDebtObjective(trainingDebt, objectives);
   const reasons: string[] = [];
+  if (recoveryRequired) reasons.push("Recovery priority — recent hard sessions or consecutive red readiness require lower-stress training.");
 
   if (
     debtLeader.objective &&
@@ -211,16 +220,18 @@ export function buildScheduledDecision({
   objectives,
   trainingDebt = [],
   readinessOverride,
+  recentHardSessions = 0,
+  consecutiveRedSessions = 0,
   scheduledObjective,
   scheduleReasons = [],
 }: BuildDecisionInput & {
   scheduledObjective: TrainingObjective;
   scheduleReasons?: string[];
 }): CoachDecision {
-  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride });
+  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, recentHardSessions, consecutiveRedSessions });
 
   if (scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
-      (base.readiness.status === "red" && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
+      ((base.readiness.status === "red" || recentHardSessions >= 3) && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
     return { ...base, reasons: [`${scheduledObjective.name} deferred — current objective status or recovery takes priority.`, ...base.reasons] };
   }
 
