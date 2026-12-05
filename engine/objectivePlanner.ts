@@ -1,3 +1,4 @@
+import { missionCompletionRate } from "./sessionProgressUpdates";
 import type { Goal } from "../types/athlete";
 
 import type { TrainingObjective } from "../types/objectives";
@@ -639,7 +640,7 @@ export function assignWeeklyObjectiveSlots(
 ): TrainingObjective[] {
 
   // DT-040: prioritise neglected eligible missions without increasing session volume.
-  const lastExposure = (id: string) => sessionHistory.filter(entry => entry.objectiveId === id && entry.summary.completionRate >= 0.7 && Date.parse(entry.completedAt) <= now.getTime()).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))[0]?.completedAt;
+  const lastExposure = (id: string) => sessionHistory.filter(entry => entry.objectiveId === id && missionCompletionRate(entry) >= 0.7 && Date.parse(entry.completedAt) <= now.getTime()).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))[0]?.completedAt;
   const debtBoost = (id: string) => {
     const last = lastExposure(id);
     const days = last ? Math.max(0, (now.getTime() - Date.parse(last)) / 86400000) : 28;
