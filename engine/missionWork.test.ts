@@ -3,7 +3,7 @@ import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { findExerciseById } from "../data/exerciseLibrary";
-import { calculateFatigue, calculateSessionFatigueLoad } from "./adaptationEngine";
+import { calculateFatigue, calculateSessionFatigueLoad, calculateRecovery } from "./adaptationEngine";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { summarizeMissionWork, summarizeDeliveredWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -120,5 +120,23 @@ describe("delivered training dose", () => {
     expect(delivered.estimatedCompletedMinutes).toBe(23);
     expect(delivered.timeWeightedRPE).toBeCloseTo((3 * 8 + 20 * 4) / 23);
     expect(summarizeDeliveredWork(workout, {})).toEqual({ estimatedCompletedMinutes: 0, timeWeightedRPE: undefined });
+  });
+});
+
+describe("recovery estimate stability", () => {
+  const normal = { sleepHours: 7, energy: 7, soreness: 3, stress: 4, painSeverity: 3, sessionFatigueAdded: 10 };
+  const iterate = (input: typeof normal, previousRecovery: number) => {
+    for (let i = 0; i < 100; i++) previousRecovery = calculateRecovery({ ...input, previousRecovery });
+    return previousRecovery;
+  };
+  it("does not drift to zero or 100 from repeated identical observations", () => {
+    expect(iterate(normal, 65)).toBeCloseTo(64, 0);
+    expect(iterate(normal, 0)).toBeGreaterThan(60);
+    expect(iterate(normal, 100)).toBeLessThan(70);
+  });
+  it("remains responsive to poor sleep, soreness and genuine training strain", () => {
+    const poor = { ...normal, sleepHours: 4, energy: 3, soreness: 8, stress: 8, painSeverity: 6, sessionFatigueAdded: 15 };
+    expect(iterate(poor, 65)).toBeLessThan(30);
+    expect(calculateRecovery({ ...normal, previousRecovery: 65, sessionFatigueAdded: 20 })).toBeLessThan(calculateRecovery({ ...normal, previousRecovery: 65, sessionFatigueAdded: 5 }));
   });
 });
