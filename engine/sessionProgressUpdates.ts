@@ -6,7 +6,7 @@ import type {
 } from "../types/sessionResult";
 import type { TrainingSession } from "../types/session";
 import type { SessionSetLogs } from "../types/setLog";
-import { getSetCount } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
 
 export function summarizeSession(
   session: TrainingSession,
@@ -55,6 +55,11 @@ export function summarizeSession(
   };
 }
 
+/** A completed warm-up is not evidence that the mission itself was completed. */
+export function summarizeMissionWork(session: TrainingSession, setLogs: SessionSetLogs): SessionResultSummary {
+  return summarizeSession({ ...session, exercises: session.exercises.filter(entry => !isPreparationExercise(entry)) }, setLogs);
+}
+
 export function updateExercisePerformanceFromSession(
   performance: Record<string, ExercisePerformanceRecord>,
   session: TrainingSession,
@@ -64,6 +69,7 @@ export function updateExercisePerformanceFromSession(
   const next = { ...performance };
 
   for (const sessionExercise of session.exercises) {
+    if (isPreparationExercise(sessionExercise)) continue;
     const expected = getSetCount(sessionExercise.prescription);
     const logs = [...new Map((setLogs[sessionExercise.id] ?? [])
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
