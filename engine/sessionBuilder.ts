@@ -17,7 +17,7 @@ import type { SessionBuildContext } from "../types/blockSession";
 import type { MovementPriorityRank } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { WeekPatternStress } from "./weekMissionOrdering";
-import { calculateReadiness } from "./readiness";
+import { calculateReadiness, resolveDeloadReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
 import { buildPainActivationBlock, painContraindications } from "./painAdaptation";
 import { selectTrainingBlueprint } from "./blueprintEngine";
@@ -213,13 +213,13 @@ export function buildSession({
     buildContext
   );
   const sessionBlueprint = resolvedBlueprint.blueprint;
-  const readiness = readinessOverride ?? calculateReadiness(state);
+  const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt);
   const blueprintAssignment = selectTrainingBlueprint(
     athlete, state, readiness.status, onboarding, foundationSessionsCompleted
   );
   const foundationWeekActive = shouldUseFoundationWeek(onboarding, foundationSessionsCompleted);
 
-  if (onboarding && foundationWeekActive && readiness.status !== "red") {
+  if (onboarding && foundationWeekActive && readiness.status !== "red" && !readiness.deloadRequired) {
     const foundationSession = buildFoundationWeekSession({
       athlete,
       state,
@@ -294,6 +294,8 @@ export function buildSession({
     ...missionDebt.reasons,
   ];
 
+  if (readiness.deloadRequired) reasons.push("Deload — supplementary volume reduced, no load progression; normal safety limits remain in force.");
+
   if (blueprintAssignment.downgradedFrom) {
     reasons.push(
       `Strategy temporarily downgraded from ${blueprintAssignment.downgradedFrom}.`
@@ -330,7 +332,7 @@ export function buildSession({
   const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
-  const coreComponents = sessionBlueprint.components.filter((c) => !c.filler);
+  const coreComponents = sessionBlueprint.components.filter((c) => !c.filler && (!readiness.deloadRequired || !c.optional));
   let fillerComponents = sessionBlueprint.components.filter((c) => c.filler);
 
   const fillerPriority = debtFillerPriorities(debtSnapshot, readiness);
@@ -447,7 +449,7 @@ export function buildSession({
 
   if (
     estimated < targetMinutes &&
-    readiness.status !== "red" &&
+    readiness.status !== "red" && !readiness.deloadRequired &&
     state.availableMinutes >= 45
   ) {
     const fillerSelection = selectExercisesForBlueprint({
