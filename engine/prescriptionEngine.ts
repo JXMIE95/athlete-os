@@ -711,6 +711,8 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
 
   if (weightDecision.weight !== undefined) {
     prescription.targetWeight = weightDecision.weight;
+  } else if (graphMeta.category === "strength" || graphMeta.category === "accessory") {
+    prescription.notes = `${prescription.notes ?? ""} Establish working weight from RPE if external load is required.`.trim();
   }
 
   if (weightDecision.reason) {
