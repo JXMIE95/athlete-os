@@ -150,6 +150,11 @@ export function CheckInForm({
               </select>
             </label>
           ))}
+          <label className="flex items-center gap-2 text-sm text-neutral-300">
+            <input type="checkbox" checked={form.deloadRequested ?? false}
+              onChange={e => setForm(prev => ({ ...prev, deloadRequested: e.target.checked }))} />
+            Request a lighter training session (deload)
+          </label>
         </details>
         <SliderControl
           label="Energy"
