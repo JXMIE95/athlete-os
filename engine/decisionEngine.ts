@@ -81,7 +81,10 @@ export function buildDecision({
   const debtSnapshot = calculateTrainingDebt({ objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: sessionHistory, persistedDebt: trainingDebt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
-    score += applyDebtToMissionPriority(debtSnapshot, { missionId: objective.id, missionIntent: objective.intent, readiness, state }).boost;
+    score += debtBoostForObjective(objective.id, trainingDebt);
+    // Keep quality-level debt supplementary to the established mission rotation.
+    const objectiveBoost = applyDebtToMissionPriority({ ...debtSnapshot, objectiveDebt: [] }, { missionId: objective.id, missionIntent: objective.intent, readiness, state }).boost;
+    score += Math.min(5, objectiveBoost);
 
     if (athlete.goals[0] === "lose_fat" && objective.id === "zone-2") {
       score += 20;
