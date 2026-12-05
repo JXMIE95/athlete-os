@@ -175,6 +175,7 @@ export default function SessionPage() {
       );
       replacement.sessionPhase = currentExercise.sessionPhase;
       replacement.rampSet = currentExercise.rampSet;
+      replacement.preparation = currentExercise.preparation;
       replacement.foundationSlot = currentExercise.foundationSlot;
 
       const nextExercises = [...session.exercises];
