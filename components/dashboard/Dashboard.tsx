@@ -173,7 +173,7 @@ export function Dashboard() {
       athlete: athleteProfile,
       state,
       objectives: progress.objectives,
-      trainingDebt: progress.trainingDebt,
+      trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory,
     };
 
     if (isTodayTrainingDay && todayPlanDay?.mission) {
