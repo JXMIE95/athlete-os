@@ -6,6 +6,7 @@ import { buildDecision } from "./decisionEngine";
 import { buildSession } from "./sessionBuilder";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { trainingRecoveryContext } from "./readiness";
+import { estimateSessionMinutes } from "./sessionDensity";
 import { getSetCount } from "../lib/sessionSets";
 import type { AthleteProgress } from "../types/athleteProgress";
 import type { SessionSetLogs } from "../types/setLog";
@@ -62,6 +63,8 @@ describe("Longitudinal athlete journeys", () => {
           exercisePerformance: progress.exercisePerformance, sessionHistory: progress.sessionHistory,
           persistedDebt: progress.trainingDebt, learningProfile: progress.learning, readinessOverride: readiness });
         expect(Number.isFinite(session.duration)).toBe(true);
+        expect(session.duration).toBe(estimateSessionMinutes(session.exercises));
+        expect(session.duration).toBeLessThanOrEqual(state.availableMinutes);
         expect(session.exercises.length).toBeGreaterThan(0);
         const setLogs: SessionSetLogs = {};
         for (const entry of session.exercises) {
