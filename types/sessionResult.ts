@@ -28,4 +28,6 @@ export type ExercisePerformanceRecord = {
   lastRPE?: number;
   lastCompletedAt: string;
   sessionCount: number;
+  consecutiveUnderTarget?: number;
+  consecutiveOverTarget?: number;
 };
