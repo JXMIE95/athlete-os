@@ -135,7 +135,9 @@ export function trainingRecoveryContext(
     .filter(({ age }) => Number.isFinite(age) && age >= 0)
     .sort((a, b) => a.age - b.age);
   const recent = sessions.filter(({ age }) => age <= 7 * dayMs);
-  const daysSinceLatest = (sessions[0]?.age ?? 0) / dayMs;
+  const adaptedAt = Date.parse(progress.adaptation?.lastAdaptedAt ?? "");
+  const adaptedAge = now.getTime() - adaptedAt;
+  const daysSinceLatest = (Number.isFinite(adaptedAge) && adaptedAge >= 0 ? adaptedAge : sessions[0]?.age ?? 0) / dayMs;
   let consecutiveRedSessions = 0;
   for (const { entry } of sessions) {
     if (entry.readinessStatus !== "red") break;
