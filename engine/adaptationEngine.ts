@@ -24,7 +24,7 @@ import { canonicalPattern } from "../types/movement";
 import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
 import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
-import { summarizeSession, summarizeMissionWork } from "./sessionProgressUpdates";
+import { summarizeSession, summarizeMissionWork, summarizeDeliveredWork } from "./sessionProgressUpdates";
 import { calculateReadiness } from "./readiness";
 import {
   updateExercisePerformanceFromSession,
@@ -536,10 +536,12 @@ export function calculateAdaptation(
     ? adaptedAt : historyDates.length ? Math.max(...historyDates) : NaN;
   const elapsedDays = Number.isFinite(lastCompleted) && Number.isFinite(completedAt)
     ? Math.max(0, (completedAt - lastCompleted) / 86_400_000) : 1;
+  const delivered = summarizeDeliveredWork(input.result.session, input.result.setLogs);
   const fatigueInput: FatigueInput = {
-    sessionDuration: input.result.session.duration,
-    averageRPE: summary.averageRPE,
-    completionRate: summary.completionRate,
+    sessionDuration: delivered.estimatedCompletedMinutes,
+    averageRPE: delivered.timeWeightedRPE,
+    // Delivered minutes already account for missed work; do not discount twice.
+    completionRate: delivered.estimatedCompletedMinutes > 0 ? 1 : 0,
     exerciseOutcomes,
     previousFatigue: previous.fatigue,
     readinessStatus,
