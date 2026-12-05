@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
-import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { ensureWeeklyObjectives } from "./objectivePlanner";
 import { buildDecision } from "./decisionEngine";
 import { buildSession } from "./sessionBuilder";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
-import { calculateReadiness } from "./readiness";
+import { trainingRecoveryContext } from "./readiness";
 import { getSetCount } from "../lib/sessionSets";
 import type { AthleteProgress } from "../types/athleteProgress";
 import type { SessionSetLogs } from "../types/setLog";
@@ -32,7 +31,6 @@ describe("Longitudinal athlete journeys", () => {
     const exposure: Record<string, number> = {};
     const missionCounts: Record<string, number> = {};
     let redDays = 0;
-    let consecutiveRedSessions = 0;
     for (let week = 0; week < weeks; week++) {
       for (let day = 0; day < 3; day++) {
         if (scenario === "interrupted training" && (week % 4 === 0 || (week + day) % 5 === 0)) continue;
@@ -52,21 +50,13 @@ describe("Longitudinal athlete journeys", () => {
         }
         const completedAt = new Date(Date.UTC(2026, 0, 5 + week * 7 + day * 2)).toISOString();
         progress = ensureWeeklyObjectives(progress, athlete, new Date(completedAt)).progress;
-        const readiness = calculateReadiness(state, {
-          sessionsLast7Days: progress.sessionHistory.filter(s => Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000).length,
-          lowerBodySessionsLast3: progress.sessionHistory.slice(0, 3).filter(s => s.objectiveId === "lower-force").length,
-          fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
-          accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * Math.max(0, (Date.parse(completedAt) - Date.parse(progress.sessionHistory[0]?.completedAt ?? completedAt)) / 86400000)),
-        });
+        const recovery = trainingRecoveryContext(state, progress, new Date(completedAt));
+        const readiness = recovery.readinessOverride;
         if (readiness.status === "red") redDays++;
-        const recentHardSessions = progress.sessionHistory.filter(s =>
-          Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000 &&
-          WEEKLY_OBJECTIVES.some(o => o.id === s.objectiveId && o.fatigueCost >= 65)).length;
-        const decision = buildDecision({ athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory, evaluatedAt: completedAt, readinessOverride: readiness, recentHardSessions, consecutiveRedSessions });
-        if (recentHardSessions >= 3 || (readiness.status === "red" && consecutiveRedSessions >= 1)) {
+        const decision = buildDecision({ ...recovery, athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory });
+        if (recovery.recentHardSessions >= 3 || (readiness.status === "red" && recovery.consecutiveRedSessions >= 1)) {
           expect(["develop_capacity", "improve_mobility", "restore_recovery"]).toContain(decision.chosenObjective.intent);
         }
-        consecutiveRedSessions = readiness.status === "red" ? consecutiveRedSessions + 1 : 0;
         const mission = decision.chosenObjective;
         const { session } = buildSession({ athlete, state, mission, evaluatedAt: completedAt, objectives: progress.objectives,
           exercisePerformance: progress.exercisePerformance, sessionHistory: progress.sessionHistory,
