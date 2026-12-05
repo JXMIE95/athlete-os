@@ -113,13 +113,15 @@ export function calculateReadiness(state: AthleteState, context?: ReadinessConte
     score = Math.min(score - 8, 74);
     limitingFactors.push("Accumulated training fatigue");
   }
+  const fatigueDeload = (context?.accumulatedFatigue ?? 0) >= 75;
+  if (fatigueDeload) limitingFactors.push("High accumulated fatigue — deload");
   const finalScore = Math.round(clamp(score, 0, 100));
 
   return {
     score: finalScore,
     status: finalScore >= 75 ? "green" : finalScore >= 55 ? "amber" : "red",
     limitingFactors,
-    ...(state.deloadRequested ? { deloadRequired: true } : {}),
+    ...(state.deloadRequested || fatigueDeload ? { deloadRequired: true } : {}),
   };
 }
 
@@ -179,7 +181,7 @@ export function resolveDeloadReadiness(
   const consecutiveRed = readiness.status === "red" &&
     (latest ? latest.readinessStatus === "red" : previousRedSessions >= 1);
   if (!readiness.deloadRequired && !state.deloadRequested && !consecutiveRed) return readiness;
-  const reason = state.deloadRequested ? "Athlete requested a deload" : "Consecutive red readiness — deload";
+  const reason = state.deloadRequested ? "Athlete requested a deload" : consecutiveRed ? "Consecutive red readiness — deload" : "Deload required by recovery assessment";
   return { ...readiness, deloadRequired: true,
     limitingFactors: [...new Set([...readiness.limitingFactors, reason])] };
 }
