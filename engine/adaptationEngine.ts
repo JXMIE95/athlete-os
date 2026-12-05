@@ -59,7 +59,7 @@ const BLUEPRINT_DOWNGRADE_CHAIN: Partial<Record<BlueprintId, BlueprintId>> = {
 
 const POSTERIOR_PATTERNS: MovementPattern[] = ["hinge", "pull"];
 const UNILATERAL_PATTERNS: MovementPattern[] = ["lunge", "step"];
-const SPRINT_PATTERNS: MovementPattern[] = ["sprint", "locomotion", "change_direction"];
+const SPRINT_PATTERNS: MovementPattern[] = ["sprint", "change_direction"];
 const JUMP_PATTERNS: MovementPattern[] = ["jump", "land", "throw"];
 
 function clamp(value: number, min: number, max: number): number {
@@ -126,7 +126,7 @@ function bumpDimension(
   };
 }
 
-function analyzeExerciseOutcomes(
+export function analyzeExerciseOutcomes(
   result: CompletedSessionResult
 ): SessionExerciseOutcome[] {
   const outcomes: SessionExerciseOutcome[] = [];
