@@ -227,6 +227,7 @@ export function buildUniversalPrepBlock({
       prescription: prepPrescription(exercise, slot.phase, readiness.status),
       selectionReason: slot.rationale,
       sessionPhase: slot.phase,
+      preparation: true,
     };
   });
 
