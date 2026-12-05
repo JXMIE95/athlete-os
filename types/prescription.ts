@@ -46,6 +46,7 @@ export type PrescriptionDeterminants = {
   movementIntent: TrainingIntent;
   readinessTier: PrescriptionReadinessTier;
   readinessScore: number;
+  deloadRequired?: boolean;
   trainingAge: Athlete["trainingAge"];
   painSeverity: number;
   soreness: number;
