@@ -27,6 +27,7 @@ type BuildDecisionInput = {
   trainingDebt?: TrainingDebt[];
   readinessOverride?: ReadinessReport;
   sessionHistory?: CompletedSessionResult[];
+  evaluatedAt?: string;
   recentHardSessions?: number;
   consecutiveRedSessions?: number;
 };
@@ -57,6 +58,7 @@ export function buildDecision({
   trainingDebt = [],
   readinessOverride,
   sessionHistory = [],
+  evaluatedAt,
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
@@ -78,7 +80,9 @@ export function buildDecision({
     };
   }
 
-  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: sessionHistory, persistedDebt: trainingDebt } });
+  const cutoff = evaluatedAt ? Date.parse(evaluatedAt) : Infinity;
+  const validHistory = sessionHistory.filter(s => Number.isFinite(Date.parse(s.completedAt)) && Date.parse(s.completedAt) <= cutoff).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
+  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: "athletic-foundation", history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
     score += debtBoostForObjective(objective.id, trainingDebt);
@@ -86,9 +90,9 @@ export function buildDecision({
     const objectiveBoost = applyDebtToMissionPriority({ ...debtSnapshot, objectiveDebt: [] }, { missionId: objective.id, missionIntent: objective.intent, readiness, state }).boost;
     score += Math.min(5, objectiveBoost);
     // DT-040: distinguish neglected missions even when their qualities overlap.
-    if (sessionHistory.length > 0 && readiness.status === "green") {
-      const latest = Math.max(...sessionHistory.map(s => Date.parse(s.completedAt)));
-      const last = sessionHistory.find(s => s.objectiveId === objective.id && s.summary.completionRate >= 0.7);
+    if (validHistory.length > 0 && readiness.status === "green") {
+      const latest = Number.isFinite(cutoff) ? cutoff : Date.parse(validHistory[0].completedAt);
+      const last = validHistory.find(s => s.objectiveId === objective.id && s.summary.completionRate >= 0.7);
       const days = last ? Math.max(0, (latest - Date.parse(last.completedAt)) / 86400000) : 28;
       score += Math.min(60, Math.max(0, days - 7) * 3);
     }
@@ -236,6 +240,7 @@ export function buildScheduledDecision({
   trainingDebt = [],
   readinessOverride,
   sessionHistory = [],
+  evaluatedAt,
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
   scheduledObjective,
@@ -244,7 +249,7 @@ export function buildScheduledDecision({
   scheduledObjective: TrainingObjective;
   scheduleReasons?: string[];
 }): CoachDecision {
-  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, sessionHistory, recentHardSessions, consecutiveRedSessions });
+  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, sessionHistory, evaluatedAt, recentHardSessions, consecutiveRedSessions });
 
   const recoveryRequired = recentHardSessions >= 3 || (base.readiness.status === "red" && consecutiveRedSessions >= 1);
   const recoveryIntent = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(scheduledObjective.intent);
