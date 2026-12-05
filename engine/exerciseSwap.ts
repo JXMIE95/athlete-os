@@ -1,5 +1,5 @@
 import { listedExerciseLookup } from "./exerciseLimits";
-import type { ReadinessReport } from "./readiness";
+import { calculateReadiness, type ReadinessReport } from "./readiness";
 import type { Athlete } from "../types/athlete";
 import type { Exercise } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
@@ -40,7 +40,10 @@ function resolveListedExercises(
   return [...new Set(ids)]
     .map(listedExerciseLookup(input.athlete, input.state, input.readiness))
     .filter((exercise): exercise is Exercise => Boolean(exercise))
-    .filter((exercise) => !exclude.has(exercise.id));
+    .filter((exercise) => !exclude.has(exercise.id))
+    .filter(exercise => exercise.category === input.currentExercise.category && exercise.movementPattern === input.currentExercise.movementPattern)
+    .filter(exercise => !["develop_capacity", "improve_mobility", "restore_recovery"].includes(input.missionIntent) ||
+      (exercise.category !== "power" && !["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern)));
 }
 
 function intentOverlapScore(
@@ -62,6 +65,9 @@ function intentOverlapScore(
 export function findProgressionSwapOptions(
   input: SwapSearchInput
 ): ExerciseSwapOption[] {
+  const readiness = input.readiness ?? calculateReadiness(input.state);
+  if (readiness.status !== "green" || readiness.deloadRequired || input.state.deloadRequested ||
+      Object.values(input.state.pain).some(p => p.hasPain && p.severity >= 4)) return [];
   const graph = resolveExercise(input.currentExercise).graph;
   const listed = resolveListedExercises(
     [...input.currentExercise.progressionOptions, ...graph.progressionOptions],
