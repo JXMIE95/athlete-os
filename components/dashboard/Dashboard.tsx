@@ -44,6 +44,9 @@ import {
 import {
   clearSetLogs,
   clearSessionDrafts,
+  clearWorkout,
+  loadWorkout,
+  type StoredWorkout,
   loadCheckIn,
   saveCheckIn,
   saveWorkout,
@@ -68,6 +71,7 @@ export function Dashboard() {
   const { athlete, hydrated: athleteHydrated, loadError: athleteLoadError, updateAthlete } = useAthlete();
   const { progress, hydrated: progressHydrated, loadError: progressLoadError, refreshProgress, updateProgress } =
     useAthleteProgress();
+  const [draft, setDraft] = useState<StoredWorkout | null>(null);
   const [showWeekPlan, setShowWeekPlan] = useState(false);
   const [showTrainingDays, setShowTrainingDays] = useState(false);
   const [editTrainingDays, setEditTrainingDays] = useState<number[]>([]);
@@ -116,8 +120,9 @@ export function Dashboard() {
   }, [athlete?.trainingDays]);
 
   useEffect(() => {
-    if (hydrated && loadCheckIn()) {
-      setCheckInComplete(true);
+    if (hydrated) {
+      if (loadCheckIn()) setCheckInComplete(true);
+      setDraft(loadWorkout());
     }
   }, [hydrated]);
 
@@ -339,25 +344,36 @@ export function Dashboard() {
     void persistTrainingDayChange(editTrainingDays, nextState);
   }
 
+  function handleDiscardDraft() {
+    if (!window.confirm("Discard this unfinished workout and its logged sets?")) return;
+    clearWorkout();
+    clearSetLogs();
+    setDraft(null);
+  }
+
   function handleStartSession() {
+    if (loadWorkout()) { router.push("/session"); return; }
     if (builtSession.session.exercises.length === 0) return;
 
     saveCheckIn(state);
     clearSetLogs();
     saveWorkout({
       session: builtSession.session,
+      state,
       decision,
     });
     router.push("/session");
   }
 
   function handleStartRecoverySession() {
+    if (loadWorkout()) { router.push("/session"); return; }
     if (!recoverySession || recoverySession.session.exercises.length === 0) return;
 
     saveCheckIn(state);
     clearSetLogs();
     saveWorkout({
       session: recoverySession.session,
+      state,
       decision: {
         chosenObjective: RECOVERY_OBJECTIVE,
         readiness: decision.readiness,
@@ -509,7 +525,15 @@ export function Dashboard() {
             </p>
           )}
 
-          {isTodayTrainingDay ? (
+          {draft ? (
+            <div className="mt-5 space-y-3 rounded-2xl border border-neutral-700 p-4">
+              <p className="label">Unfinished workout</p>
+              <p className="font-semibold">{draft.session.title}</p>
+              <p className="text-sm text-neutral-400">Resume your saved workout or explicitly discard it before starting another.</p>
+              <button type="button" className="btn-primary" onClick={() => router.push("/session")}>Resume workout</button>
+              <button type="button" className="btn-ghost" onClick={handleDiscardDraft}>Discard unfinished workout</button>
+            </div>
+          ) : isTodayTrainingDay ? (
             <button
               type="button"
               onClick={handleStartSession}
