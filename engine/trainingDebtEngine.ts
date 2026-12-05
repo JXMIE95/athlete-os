@@ -416,14 +416,12 @@ export function calculateObjectiveDebt(
   persistedDebt: TrainingDebt[] = []
 ): TrainingDebt[] {
   const unresolved = persistedDebt.filter((entry) => !entry.resolved);
-  if (unresolved.length > 0) return unresolved;
-
-  return objectives
+  return [...unresolved, ...objectives
     .filter(
       (objective) =>
         objective.status === "pending" || objective.status === "deferred"
     )
-    .filter((objective) => objective.canCarryForward)
+    .filter((objective) => objective.canCarryForward && !unresolved.some(d => d.objectiveId === objective.id))
     .map((objective) => ({
       id: `debt-${objective.id}-carry`,
       objectiveId: objective.id,
@@ -432,7 +430,7 @@ export function calculateObjectiveDebt(
       createdWeek: 1,
       reason: "carried_forward" as const,
       resolved: false,
-    }));
+    }))];
 }
 
 export function calculateMovementDebt(
