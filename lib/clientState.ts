@@ -83,6 +83,7 @@ export function clearWorkout(): void {
   if (typeof window === "undefined") return;
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(DECISION_KEY);
+  sessionStorage.removeItem('athlete-result-id');
 }
 
 export function updateStoredSession(session: TrainingSession): void {
@@ -164,8 +165,8 @@ export function useAthleteProgress() {
   }, []);
 
   const updateProgress = useCallback(async (next: AthleteProgress) => {
-    setProgress(next);
     await saveAthleteProgress(next);
+    setProgress(next);
   }, []);
 
   return { progress, hydrated, refreshProgress, updateProgress };
@@ -197,8 +198,8 @@ export function useAthlete() {
   }, []);
 
   const updateAthlete = useCallback(async (next: Athlete) => {
-    setAthlete(next);
     await saveAthlete(next);
+    setAthlete(next);
   }, []);
 
   return { athlete, hydrated, refreshAthlete, updateAthlete };
@@ -219,6 +220,12 @@ export function useAuth() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextOwner = session?.user.id ?? 'guest';
+      const previousOwner = sessionStorage.getItem('athlete-draft-owner');
+      if (previousOwner !== nextOwner) {
+        clearSessionDrafts();
+        sessionStorage.setItem('athlete-draft-owner', nextOwner);
+      }
       setUser(session?.user ?? null);
     });
 
