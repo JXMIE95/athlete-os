@@ -10,3 +10,14 @@ describe("PR-008 and PR-009", () => {
   it("never reduces below zero", () => expect(adjustWeightFromRPE(2.5,7,9)).toBe(0));
   it("does not invent an unknown working weight", () => expect(workingWeightFromHistory({}).weight).toBeUndefined());
 });
+
+describe("valid progression evidence", () => {
+  it("does not round a matched nonstandard load upward", () => {
+    expect(adjustWeightFromRPE(11.5, 7, 7)).toBe(11.5);
+  });
+  it("ignores invalid RPE and uses only valid fallback loads", () => {
+    expect(workingWeightFromHistory({ lastWeight: 50, lastTargetRPE: 7, lastRPE: -1 }).weight).toBe(50);
+    expect(workingWeightFromHistory({ lastWeight: NaN, fallbackWeight: 40 }).weight).toBe(40);
+    expect(workingWeightFromHistory({ lastWeight: -5, fallbackWeight: Infinity }).weight).toBeUndefined();
+  });
+});
