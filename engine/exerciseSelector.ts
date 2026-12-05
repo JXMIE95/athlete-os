@@ -48,6 +48,7 @@ export type ExerciseSelectionContext = {
   excludeExerciseIds?: Set<string>;
   deprioritizeExerciseIds?: Set<string>;
   learningProfile?: AthleteLearningProfile;
+  exercisePerformance?: Record<string, ExercisePerformanceRecord>;
 };
 
 export type RankedExerciseCandidate = {
@@ -158,6 +159,7 @@ function buildSelectionContext(
     excludeExerciseIds,
     deprioritizeExerciseIds: input.deprioritizeExerciseIds,
     learningProfile: input.learningProfile,
+    exercisePerformance: input.exercisePerformance,
   };
 }
 
@@ -377,6 +379,20 @@ function scoreExercise(
     }
   }
 
+  // RULE: PR-015 — established progression options only, after three successful exposures.
+  if (context.readiness.status === "green" && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4)) {
+    const source = Object.values(EXERCISES).find(previous =>
+      (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
+      previous.progressionOptions?.includes(exercise.id) &&
+      previous.category === exercise.category &&
+      previous.movementPattern === exercise.movementPattern &&
+      graphMatchesIntent(graph, requirement.intent) &&
+      graphFor(previous).difficulty < graph.difficulty);
+    if (source && !context.exercisePerformance?.[exercise.id]) {
+      score += 35;
+      factors.push("earned exercise progression");
+    }
+  }
   return { exercise, score, factors };
 }
 
