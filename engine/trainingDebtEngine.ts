@@ -179,6 +179,15 @@ function sessionExposure(
         .map(l => [l.setNumber, l]));
       const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed").length;
       if (ex.category !== "warmup" && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
+        // A movement pattern alone does not establish its training stimulus.
+        if (ex.category === "strength") qualities.add("strength");
+        if (ex.category === "power") qualities.add("power");
+        if (ex.category === "conditioning") {
+          qualities.add("endurance");
+          qualities.add("work_capacity");
+        }
+        if (ex.category === "mobility") qualities.add("mobility");
+        if (ex.category === "skill") qualities.add("skill");
         categories.add(ex.category);
         categories.add(canonicalPattern(ex.movementPattern));
         for (const pattern of exercisePatterns(ex)) {
@@ -520,6 +529,11 @@ export function calculateQualityDebt(
   const sessions = history.completedSessions.slice(0, LOOKBACK_SESSIONS);
   const exposure = sessionExposure(sessions);
   const qualityDebt: QualityDebt = {};
+  if (sessions.length > 0) {
+    for (const quality of ["strength", "power", "endurance", "mobility"] as const) {
+      if (!exposure.qualities.has(quality)) addQualityDebt(qualityDebt, quality, 20);
+    }
+  }
 
   for (const missed of history.missedSessions ?? []) {
     for (const quality of INTENT_QUALITY_MAP[missed.objectiveIntent] ?? []) {
