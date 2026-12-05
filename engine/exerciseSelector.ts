@@ -379,9 +379,15 @@ function scoreExercise(
     }
   }
 
+  const newerThanCandidate = (sourceId: string) => {
+    const sourceDate = context.exercisePerformance?.[sourceId]?.lastCompletedAt;
+    const candidateDate = context.exercisePerformance?.[exercise.id]?.lastCompletedAt;
+    return !!sourceDate && (!candidateDate || Date.parse(sourceDate) > Date.parse(candidateDate));
+  };
   // RULE: RG-002, RG-006 — repeated excessive effort favours an established easier variation.
   const regressionSource = Object.values(EXERCISES).find(previous =>
     (context.exercisePerformance?.[previous.id]?.consecutiveOverTarget ?? 0) >= 2 &&
+    newerThanCandidate(previous.id) &&
     previous.regressionOptions?.includes(exercise.id) &&
     previous.category === exercise.category &&
     previous.movementPattern === exercise.movementPattern &&
@@ -395,12 +401,13 @@ function scoreExercise(
   if (context.readiness.status === "green" && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4)) {
     const source = Object.values(EXERCISES).find(previous =>
       (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
+      newerThanCandidate(previous.id) &&
       previous.progressionOptions?.includes(exercise.id) &&
       previous.category === exercise.category &&
       previous.movementPattern === exercise.movementPattern &&
       graphMatchesIntent(graph, requirement.intent) &&
       graphFor(previous).difficulty < graph.difficulty);
-    if (source && !context.exercisePerformance?.[exercise.id]) {
+    if (source) {
       score += 35;
       factors.push("earned exercise progression");
     }
