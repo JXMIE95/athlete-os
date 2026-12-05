@@ -1,4 +1,5 @@
-import { selectBlueprint, buildBlueprintDecisionInput } from "./blueprintEngine";
+import { selectTrainingBlueprint } from "./blueprintEngine";
+import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
 import type { Athlete } from "../types/athlete";
 import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
@@ -27,6 +28,8 @@ type BuildDecisionInput = {
   objectives: TrainingObjective[];
   trainingDebt?: TrainingDebt[];
   readinessOverride?: ReadinessReport;
+  onboarding?: AthleteOnboardingSnapshot;
+  foundationSessionsCompleted?: number;
   sessionHistory?: CompletedSessionResult[];
   evaluatedAt?: string;
   recentHardSessions?: number;
@@ -58,8 +61,10 @@ export function buildDecision({
   objectives,
   trainingDebt = [],
   readinessOverride,
+  onboarding,
   sessionHistory = [],
   evaluatedAt,
+  foundationSessionsCompleted = sessionHistory.length,
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
@@ -84,7 +89,8 @@ export function buildDecision({
   const parsedEvaluation = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
   const cutoff = Number.isFinite(parsedEvaluation) ? parsedEvaluation : Infinity;
   const validHistory = sessionHistory.filter(s => Number.isFinite(Date.parse(s.completedAt)) && Date.parse(s.completedAt) <= cutoff).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
-  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: selectBlueprint(buildBlueprintDecisionInput(athlete, state)).blueprintId, history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
+  const assignment = selectTrainingBlueprint(athlete, state, readiness.status, onboarding, foundationSessionsCompleted);
+  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: assignment.blueprintId, history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
     score += debtBoostForObjective(objective.id, trainingDebt);
@@ -241,8 +247,10 @@ export function buildScheduledDecision({
   objectives,
   trainingDebt = [],
   readinessOverride,
+  onboarding,
   sessionHistory = [],
   evaluatedAt,
+  foundationSessionsCompleted = sessionHistory.length,
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
   scheduledObjective,
@@ -251,7 +259,7 @@ export function buildScheduledDecision({
   scheduledObjective: TrainingObjective;
   scheduleReasons?: string[];
 }): CoachDecision {
-  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, sessionHistory, evaluatedAt, recentHardSessions, consecutiveRedSessions });
+  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, onboarding, sessionHistory, evaluatedAt, foundationSessionsCompleted, recentHardSessions, consecutiveRedSessions });
 
   const recoveryRequired = recentHardSessions >= 3 || (base.readiness.status === "red" && consecutiveRedSessions >= 1);
   const recoveryIntent = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(scheduledObjective.intent);

@@ -7,7 +7,7 @@ import { DEFAULT_ATHLETE } from "../../data/athlete";
 import { buildDecision, buildScheduledDecision } from "../../engine/decisionEngine";
 import { buildSession } from "../../engine/sessionBuilder";
 import { buildRecoveryDaySession, RECOVERY_OBJECTIVE } from "../../engine/recoveryDaySession";
-import { calculateReadiness } from "../../engine/readiness";
+import { calculateReadiness, trainingRecoveryContext } from "../../engine/readiness";
 import {
   calculateTrainingDebt,
 } from "../../engine/trainingDebt";
@@ -155,26 +155,14 @@ export function Dashboard() {
 
   const decision = useMemo(() => {
     const athleteProfile = athlete ?? DEFAULT_ATHLETE;
-    const now = Date.now();
-    const recent = (days: number) => progress.sessionHistory.filter(entry => {
-      const age = now - Date.parse(entry.completedAt);
-      return age >= 0 && age <= days * 86400000;
-    });
-    const readinessOverride = calculateReadiness(state, {
-      sessionsLast7Days: recent(7).length,
-      lowerBodySessionsLast3: recent(3).filter(entry => entry.objectiveId === "lower-force").length,
-      fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
-          accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * Math.max(0, (now - Date.parse(progress.sessionHistory[0]?.completedAt ?? new Date(now).toISOString())) / 86400000)),
-    });
     const baseInput = {
-      readinessOverride,
-      recentHardSessions: recent(7).filter(entry => ["lower-force", "upper-strength", "power"].includes(entry.objectiveId)).length,
-      consecutiveRedSessions: progress.sessionHistory[0]?.readinessStatus === "red" ? 1 : 0,
+      ...trainingRecoveryContext(state, progress, new Date()),
+      onboarding: progress.onboarding,
       athlete: athleteProfile,
       state,
       objectives: progress.objectives,
-      trainingDebt: progress.trainingDebt, sessionHistory: progress.sessionHistory,
-      evaluatedAt: new Date().toISOString(),
+      trainingDebt: progress.trainingDebt,
+      sessionHistory: progress.sessionHistory,
     };
 
     if (isTodayTrainingDay && todayPlanDay?.mission) {
@@ -189,12 +177,7 @@ export function Dashboard() {
   }, [
     athlete,
     state,
-    progress.objectives,
-    progress.trainingDebt,
-    progress.weekSchedule?.coachNotes,
-    progress.sessionHistory,
-    progress.learning,
-    progress.adaptation,
+    progress,
     isTodayTrainingDay,
     todayPlanDay?.mission,
   ]);

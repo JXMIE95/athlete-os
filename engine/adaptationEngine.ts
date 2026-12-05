@@ -730,7 +730,7 @@ export function processCompletedSession(
     summary
   );
 
-  let trainingDebt = updateTrainingDebtAfterSession(
+  const trainingDebt = updateTrainingDebtAfterSession(
     progress.trainingDebt,
     progress.objectives,
     result.objectiveId,

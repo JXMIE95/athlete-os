@@ -1,4 +1,4 @@
-import { EXERCISES } from "../data/exerciseLibrary";
+import { findExerciseById } from "../data/exerciseLibrary";
 import type { Athlete } from "../types/athlete";
 import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
 import type { Exercise, ExerciseCategory } from "../types/exercise";
@@ -6,11 +6,12 @@ import type { TrainingIntent } from "../types/intent";
 import type { AthleticQuality, BlueprintId, MovementRequirement } from "../types/movement";
 import type { TrainingObjective } from "../types/objectives";
 import type { PrescriptionSlot } from "../types/prescription";
-import type { SessionExercise } from "../types/sessionExercise";
+import type { SessionPhase } from "../types/sessionPhase";
 import type { AthleteState } from "../types/state";
 import type { ExercisePerformanceRecord } from "../types/sessionResult";
 import type { StarterExerciseSlot } from "../types/onboarding";
 import type { TrainingSession } from "../types/session";
+import { shouldUseFoundationWeek } from "./foundationWeekProgress";
 import { calculateReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
@@ -94,14 +95,6 @@ export type FoundationWeekSessionOutput = {
   usedFoundationPath: boolean;
 };
 
-export function shouldUseFoundationWeek(
-  onboarding: AthleteOnboardingSnapshot | undefined,
-  sessionsCompleted: number
-): boolean {
-  if (!onboarding?.foundationWeekActive) return false;
-  return sessionsCompleted < onboarding.starterProgram.totalSessions;
-}
-
 export function buildFoundationWeekSession(
   input: FoundationWeekSessionInput
 ): FoundationWeekSessionOutput | null {
@@ -131,10 +124,10 @@ export function buildFoundationWeekSession(
     excludeContraindications: [...painContraindications(state), ...athlete.injuries.filter(i => i.severity >= 6).map(i => i.area as Contraindication)],
   }).map(exercise => exercise.id));
   const slots: PrescriptionSlot[] = [];
-  const foundationIds = new Set<string>();
+  const phases = new Map<string, SessionPhase>();
 
   for (const slot of daySlots) {
-    const exercise = EXERCISES[slot.exerciseId];
+    const exercise = findExerciseById(slot.exerciseId);
     if (!exercise) {
       reasons.push(`Skipped missing exercise: ${slot.exerciseId}.`);
       continue;
@@ -148,7 +141,10 @@ export function buildFoundationWeekSession(
       reasons.push(`Skipped ${exercise.name} — current safety or difficulty limits.`);
       continue;
     }
-    foundationIds.add(exercise.id);
+    const phase = slot.phase === "prep"
+      ? (exercise.movementPattern === "locomotion" ? "raise" : "activate")
+      : slot.phase === "strength" ? "train" : slot.phase;
+    phases.set(exercise.id, phase);
     slots.push({
       exercise,
       requirement: buildRequirement(slot, exercise, athlete),
@@ -174,7 +170,11 @@ export function buildFoundationWeekSession(
   reasons.push(...activation.reasons);
 
   const assembled = assembleFoundationSessionExercises({
-    exercises: prescribed.exercises,
+    exercises: prescribed.exercises.map(entry => ({
+      ...entry,
+      foundationSlot: true,
+      sessionPhase: phases.get(entry.exercise.id),
+    })),
     athlete,
     state,
     readiness,
@@ -183,7 +183,7 @@ export function buildFoundationWeekSession(
   });
 
   const exercises = enrichSessionExercises(assembled.exercises, {
-    foundationSlots: foundationIds,
+    foundationSlots: new Set(phases.keys()),
   });
   reasons.push(...assembled.reasons);
 

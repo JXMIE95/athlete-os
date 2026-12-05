@@ -9,7 +9,7 @@ import type { CompetitionTarget } from "../types/competition";
 import { DAY_LABELS, resolveCompetitionTarget } from "../types/competition";
 import { buildWeeklyObjectivesFromGoals, sortObjectivesByPriority } from "./objectivePlanner";
 import { buildSession } from "./sessionBuilder";
-import { buildDecision } from "./decisionEngine";
+import { buildDecision, buildScheduledDecision } from "./decisionEngine";
 import type { SessionBuildContext } from "../types/blockSession";
 import {
   explainMissionOrder,
@@ -20,7 +20,7 @@ import {
 } from "./weekMissionOrdering";
 import { recentPatternStressFromHistory } from "./recentExercises";
 import { buildRecoveryDayHint } from "./recoveryDaySession";
-import { calculateReadiness } from "./readiness";
+import { calculateReadiness, trainingRecoveryContext } from "./readiness";
 import { resolveSessionAdaptation } from "./sessionAdaptation";
 import {
   adjustScheduleForTrainingDays,
@@ -184,6 +184,7 @@ type BuildWeekContext = {
   missionAssignments?: TrainingObjective[];
   totalBlockWeeks?: number;
   blockUsedExerciseIds?: Set<string>;
+  plannedSessionsBeforeWeek?: number;
 };
 
 function formatSessionFocus(focus: string[] | undefined, fallback?: string): string | null {
@@ -220,7 +221,9 @@ function buildPlannedDay({
   athlete,
   state,
   progress,
-  mission,
+  mission: scheduledMission,
+  foundationSessionsCompleted,
+  now,
   status,
   reasons = [],
   deprioritizeExerciseIds,
@@ -234,6 +237,8 @@ function buildPlannedDay({
   progress: AthleteProgress;
   mission: TrainingObjective;
   status: WeekPlanDayStatus;
+  foundationSessionsCompleted: number;
+  now: Date;
   reasons?: string[];
   deprioritizeExerciseIds?: Set<string>;
   buildContext?: SessionBuildContext;
@@ -241,12 +246,24 @@ function buildPlannedDay({
   trainingDayIndex: number;
   dayOfWeek: number;
 }): Omit<WeekPlanDay, "dayOfWeek" | "dayLabel"> & { usedExerciseIds: string[] } {
-  const decision = buildDecision({
+  const decisionInput = {
     athlete,
     state,
     objectives: progress.objectives,
     trainingDebt: progress.trainingDebt,
-  });
+    onboarding: progress.onboarding,
+    foundationSessionsCompleted,
+    sessionHistory: progress.sessionHistory,
+    evaluatedAt: now.toISOString(),
+  };
+  const decision = status === "today"
+    ? buildScheduledDecision({
+        ...decisionInput,
+        ...trainingRecoveryContext(state, progress, now),
+        scheduledObjective: scheduledMission,
+      })
+    : buildDecision(decisionInput);
+  const mission = status === "today" ? decision.chosenObjective : scheduledMission;
 
   const assignment = progress.weekSchedule?.assignments.find(
     (entry) => entry.dayOfWeek === dayOfWeek
@@ -254,6 +271,7 @@ function buildPlannedDay({
   const sessionAdaptation = resolveSessionAdaptation({
     sessionHistory: progress.sessionHistory,
     todayAssignment: assignment,
+    now,
   });
 
   const sessionBuildContext: SessionBuildContext = {
@@ -279,9 +297,14 @@ function buildPlannedDay({
     athlete,
     state,
     mission,
+    readinessOverride: decision.readiness,
+    evaluatedAt: decisionInput.evaluatedAt,
+    objectives: progress.objectives,
+    persistedDebt: progress.trainingDebt,
     exercisePerformance: progress.exercisePerformance,
     sessionHistory: progress.sessionHistory,
     onboarding: progress.onboarding,
+    foundationSessionsCompleted,
     learningProfile: progress.learning,
     excludeExerciseIds: deprioritizeExerciseIds,
     buildContext: sessionBuildContext,
@@ -443,6 +466,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
     readinessScore: calculateReadiness(state).score,
   });
 
+  let foundationSessionsCompleted = progress.sessionHistory.length + (ctx.plannedSessionsBeforeWeek ?? 0);
   const days: WeekPlanDay[] = DAY_LABELS.map((dayLabel, dayOfWeek) => {
     const isTrainingDay = trainingDays.includes(dayOfWeek);
 
@@ -527,6 +551,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
             : "scheduled";
 
       const planned = buildPlannedDay({
+        foundationSessionsCompleted,
+        now,
         athlete,
         state,
         progress,
@@ -548,12 +574,13 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
         dayOfWeek,
       });
 
+      if (status !== "skipped" && planned.exerciseCount > 0) foundationSessionsCompleted++;
       for (const id of planned.usedExerciseIds) {
         weekUsedExerciseIds.add(id);
       }
       weekPatternStress = mergePatternStress(
         weekPatternStress,
-        patternStressForMission(mission)
+        patternStressForMission(planned.mission ?? mission)
       );
 
       const { usedExerciseIds: _used, ...dayPlan } = planned;
@@ -580,6 +607,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
     projectedMissionIndex += 1;
     const projectedDayIndex = trainingDays.indexOf(dayOfWeek);
     const planned = buildPlannedDay({
+      foundationSessionsCompleted,
+      now,
       athlete,
       state,
       progress,
@@ -602,6 +631,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
       dayOfWeek,
     });
 
+    if (planned.exerciseCount > 0) foundationSessionsCompleted++;
     for (const id of planned.usedExerciseIds) {
       weekUsedExerciseIds.add(id);
     }
@@ -652,7 +682,7 @@ export function buildTrainingBlockPlan({
   const totalWeeks = resolveBlockWeekCount(progress);
   const currentWeekStart = startOfWeek(now);
   const blockReasons: string[] = [];
-  let blockUsedExerciseIds = new Set<string>();
+  const blockUsedExerciseIds = new Set<string>();
 
   const currentWeek = buildWeekPlanFromContext({
     athlete,
@@ -685,6 +715,9 @@ export function buildTrainingBlockPlan({
     (objective) => !assignedIds.has(objective.id)
   );
 
+  let plannedSessionsBeforeWeek = currentWeek.days.filter(day =>
+    (day.status === "today" || day.status === "scheduled") && day.exerciseCount > 0
+  ).length;
   const sessionsPerWeek = athlete.trainingDays.length;
 
   for (let offset = 1; offset < totalWeeks; offset += 1) {
@@ -709,6 +742,7 @@ export function buildTrainingBlockPlan({
       isCurrentWeek: false,
       now,
       missionAssignments: pulled.missions,
+      plannedSessionsBeforeWeek,
       totalBlockWeeks: totalWeeks,
       blockUsedExerciseIds,
     });
@@ -719,6 +753,7 @@ export function buildTrainingBlockPlan({
       }
     }
 
+    plannedSessionsBeforeWeek += weekPlan.days.filter(day => day.status === "projected" && day.exerciseCount > 0).length;
     weeks.push(weekPlan);
   }
 

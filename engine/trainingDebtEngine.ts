@@ -771,7 +771,7 @@ export function applyDebtToMovementPriority(
   const readiness = context.readiness.status;
 
   const adjusted = requirements.map((req) => {
-    let score = req.score;
+    const score = req.score;
     const pattern = canonicalPattern(req.pattern);
     let boost = debtBoostForPattern(pattern, snapshot);
 

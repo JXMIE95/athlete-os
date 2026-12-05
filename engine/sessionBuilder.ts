@@ -20,7 +20,7 @@ import type { WeekPatternStress } from "./weekMissionOrdering";
 import { calculateReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
 import { buildPainActivationBlock, painContraindications } from "./painAdaptation";
-import { selectBlueprint, buildBlueprintDecisionInput } from "./blueprintEngine";
+import { selectTrainingBlueprint } from "./blueprintEngine";
 import { getRankedRequirementsForAthlete } from "./movementEngine";
 import {
   deriveExerciseSelectionLimits,
@@ -42,10 +42,8 @@ import {
   debtFillerPriorities,
 } from "./trainingDebtEngine";
 import type { SessionComponent } from "../types/sessionBlueprint";
-import {
-  buildFoundationWeekSession,
-  shouldUseFoundationWeek,
-} from "./foundationWeekSession";
+import { buildFoundationWeekSession } from "./foundationWeekSession";
+import { shouldUseFoundationWeek } from "./foundationWeekProgress";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleSessionExercises } from "./sessionAssembly";
@@ -61,6 +59,7 @@ type BuildSessionInput = {
   missedSessions?: MissedSessionRecord[];
   persistedDebt?: TrainingDebt[];
   onboarding?: AthleteOnboardingSnapshot;
+  foundationSessionsCompleted?: number;
   excludeExerciseIds?: Set<string>;
   buildContext?: SessionBuildContext;
   patternStress?: WeekPatternStress;
@@ -199,6 +198,7 @@ export function buildSession({
   missedSessions = [],
   persistedDebt = [],
   onboarding,
+  foundationSessionsCompleted = sessionHistory.length,
   excludeExerciseIds: extraExcludeIds,
   buildContext,
   patternStress = {},
@@ -214,22 +214,20 @@ export function buildSession({
   );
   const sessionBlueprint = resolvedBlueprint.blueprint;
   const readiness = readinessOverride ?? calculateReadiness(state);
-  const blueprintAssignment = selectBlueprint(
-    buildBlueprintDecisionInput(athlete, state)
+  const blueprintAssignment = selectTrainingBlueprint(
+    athlete, state, readiness.status, onboarding, foundationSessionsCompleted
   );
+  const foundationWeekActive = shouldUseFoundationWeek(onboarding, foundationSessionsCompleted);
 
-  const foundationBlueprintId =
-    onboarding?.blueprintId ?? blueprintAssignment.blueprintId;
-
-  if (onboarding && shouldUseFoundationWeek(onboarding, sessionHistory.length)) {
+  if (onboarding && foundationWeekActive && readiness.status !== "red") {
     const foundationSession = buildFoundationWeekSession({
       athlete,
       state,
       mission,
       onboarding,
       readinessOverride: readiness,
-      sessionsCompleted: sessionHistory.length,
-      blueprintId: foundationBlueprintId,
+      sessionsCompleted: foundationSessionsCompleted,
+      blueprintId: blueprintAssignment.blueprintId,
       exercisePerformance,
     });
 
@@ -238,6 +236,7 @@ export function buildSession({
         session: foundationSession.session,
         reasons: [
           ...foundationSession.reasons,
+          ...blueprintAssignment.reasons,
           "Foundation Week path — gold-standard starter exercises pinned.",
         ],
       };
@@ -282,7 +281,7 @@ export function buildSession({
 
   const limits = deriveExerciseSelectionLimits(athlete, state, {
     readinessOverride: readiness,
-    foundationWeekActive: onboarding?.foundationWeekActive ?? false,
+    foundationWeekActive,
   });
 
   const reasons: string[] = [
@@ -313,7 +312,7 @@ export function buildSession({
     reasons.push(`Movement priorities today: ${topPatterns}.`);
   }
 
-  if (onboarding?.foundationWeekActive) {
+  if (foundationWeekActive) {
     const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
     for (const requirement of movementPriorities) {
       if (

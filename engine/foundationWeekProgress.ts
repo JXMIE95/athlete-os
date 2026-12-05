@@ -1,4 +1,12 @@
-import type { AthleteProgress } from "../types/athleteProgress";
+import type { AthleteProgress, AthleteOnboardingSnapshot } from "../types/athleteProgress";
+
+export function shouldUseFoundationWeek(
+  onboarding: AthleteOnboardingSnapshot | undefined,
+  sessionsCompleted: number
+): boolean {
+  if (!onboarding?.foundationWeekActive) return false;
+  return sessionsCompleted < onboarding.starterProgram.totalSessions;
+}
 
 /** End foundation week after starter sessions are complete */
 export function graduateFoundationWeek(

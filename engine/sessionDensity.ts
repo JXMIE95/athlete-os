@@ -107,7 +107,7 @@ export function fillSessionToTimeBudget({
 
   const targetMinutes = Math.round(state.availableMinutes * 0.85);
   const usedIds = new Set(exercises.map((entry) => entry.exercise.id));
-  let current = [...exercises];
+  const current = [...exercises];
   let estimated = estimateSessionMinutes(current);
 
   if (estimated >= targetMinutes) {

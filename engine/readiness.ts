@@ -1,3 +1,4 @@
+import type { AthleteProgress } from "../types/athleteProgress";
 import type { AthleteState, PainArea } from "../types/state";
 
 export type RecoveryStatus = "green" | "amber" | "red";
@@ -115,5 +116,36 @@ export function calculateReadiness(state: AthleteState, context?: ReadinessConte
     score: finalScore,
     status: finalScore >= 75 ? "green" : finalScore >= 55 ? "amber" : "red",
     limitingFactors,
+  };
+}
+
+/** Recovery observations available at the time today's coaching decision is made. */
+export function trainingRecoveryContext(
+  state: AthleteState,
+  progress: Pick<AthleteProgress, "sessionHistory" | "adaptation" | "learning">,
+  now: Date
+) {
+  const dayMs = 86_400_000;
+  const sessions = progress.sessionHistory
+    .map(entry => ({ entry, age: now.getTime() - Date.parse(entry.completedAt) }))
+    .filter(({ age }) => Number.isFinite(age) && age >= 0)
+    .sort((a, b) => a.age - b.age);
+  const recent = sessions.filter(({ age }) => age <= 7 * dayMs);
+  const daysSinceLatest = (sessions[0]?.age ?? 0) / dayMs;
+
+  return {
+    evaluatedAt: now.toISOString(),
+    recentHardSessions: recent.filter(({ entry }) =>
+      ["lower-force", "upper-strength", "power"].includes(entry.objectiveId)
+    ).length,
+    consecutiveRedSessions: sessions[0]?.entry.readinessStatus === "red" ? 1 : 0,
+    readinessOverride: calculateReadiness(state, {
+      sessionsLast7Days: recent.length,
+      lowerBodySessionsLast3: recent.filter(({ age, entry }) =>
+        age <= 3 * dayMs && entry.objectiveId === "lower-force"
+      ).length,
+      fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
+      accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * daysSinceLatest),
+    }),
   };
 }
