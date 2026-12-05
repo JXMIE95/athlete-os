@@ -14,4 +14,6 @@ export type SessionExercise = {
   foundationSlot?: boolean;
   sessionPhase?: SessionPhase;
   rampSet?: boolean;
+  /** True for supplementary preparation, not the primary mission work. */
+  preparation?: boolean;
 };
