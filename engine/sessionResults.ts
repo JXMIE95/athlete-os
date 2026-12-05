@@ -10,6 +10,7 @@ import type { AthleteState } from "../types/state";
 import type { AthleteProgress } from "../types/athleteProgress";
 import {
   summarizeSession,
+  summarizeMissionWork,
   updateExercisePerformanceFromSession,
   updateObjectivesAfterSession,
   updateTrainingDebtAfterSession,
@@ -75,7 +76,7 @@ export function processSessionCompletion(
     };
   }
 
-  const { summary } = result;
+  const summary = summarizeMissionWork(result.session, result.setLogs);
   const objectivesUpdate = updateObjectivesAfterSession(
     progress.objectives,
     result.objectiveId,
