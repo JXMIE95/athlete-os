@@ -27,6 +27,10 @@ describe("Longitudinal athlete journeys", () => {
       objectives: [], trainingDebt: [], sessionHistory: [], exercisePerformance: {},
     };
     const missions = new Set<string>();
+    let completedSessions = 0;
+    const exposure: Record<string, number> = {};
+    const missionCounts: Record<string, number> = {};
+    let redDays = 0;
     for (let week = 0; week < weeks; week++) {
       progress.objectives = structuredClone(WEEKLY_OBJECTIVES);
       for (let day = 0; day < 3; day++) {
@@ -46,7 +50,12 @@ describe("Longitudinal athlete journeys", () => {
           state.soreness = 8;
         }
         const completedAt = new Date(Date.UTC(2026, 0, 5 + week * 7 + day * 2)).toISOString();
-        const readiness = calculateReadiness(state);
+        const readiness = calculateReadiness(state, {
+          sessionsLast7Days: progress.sessionHistory.filter(s => Date.parse(completedAt) - Date.parse(s.completedAt) <= 7 * 86400000).length,
+          lowerBodySessionsLast3: progress.sessionHistory.slice(0, 3).filter(s => s.objectiveId === "lower-force").length,
+          fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
+        });
+        if (readiness.status === "red") redDays++;
         const decision = buildDecision({ athlete, state, objectives: progress.objectives, trainingDebt: progress.trainingDebt, readinessOverride: readiness });
         const mission = decision.chosenObjective;
         const { session } = buildSession({ athlete, state, mission, objectives: progress.objectives,
@@ -57,6 +66,14 @@ describe("Longitudinal athlete journeys", () => {
         const setLogs: SessionSetLogs = {};
         for (const entry of session.exercises) {
           const rx = entry.prescription;
+          const pattern = entry.exercise.movementPattern;
+          exposure[pattern] = (exposure[pattern] ?? 0) + 1;
+          if (scenario === "limited equipment") {
+            expect(entry.exercise.equipment.every(e => e === "none" || e === "bodyweight")).toBe(true);
+          }
+          if (readiness.status === "red") {
+            expect(["jump", "sprint"].includes(pattern)).toBe(false);
+          }
           expect(rx.targetWeight === undefined || (Number.isFinite(rx.targetWeight) && rx.targetWeight >= 0)).toBe(true);
           setLogs[entry.id] = Array.from({ length: getSetCount(rx) }, (_, index) => ({
             setNumber: index + 1, quality: scenario === "interrupted training" && index % 3 === 2 ? "missed" as const : "good" as const, completedAt,
@@ -70,6 +87,9 @@ describe("Longitudinal athlete journeys", () => {
         expect(result.summary.completionRate).toBeLessThanOrEqual(1);
         progress = processSessionCompletion(progress, result, { athlete, state }).progress;
         missions.add(mission.id);
+        missionCounts[mission.id] = (missionCounts[mission.id] ?? 0) + 1;
+        completedSessions++;
+        expect(progress.learning?.sessionsProcessed).toBe(completedSessions);
         expect(progress.adaptation).toBeDefined();
         expect(progress.learning).toBeDefined();
         for (const dimension of Object.values(progress.adaptation!.dimensions)) {
@@ -78,6 +98,10 @@ describe("Longitudinal athlete journeys", () => {
         }
       }
     }
+    console.info("ATHLETE_JOURNEY", JSON.stringify({ scenario, weeks, completedSessions, redDays, missionCounts, exposure,
+      fatigue: progress.adaptation?.fatigue, recovery: progress.adaptation?.recovery,
+      unresolvedDebt: progress.trainingDebt.filter(d => !d.resolved).length,
+      learningSessions: progress.learning?.sessionsProcessed }));
     expect(missions.size).toBeGreaterThan(1);
     expect(progress.sessionHistory.length).toBeGreaterThan(0);
   }, 180000);
