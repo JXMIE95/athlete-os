@@ -78,9 +78,6 @@ export default function SessionPage() {
   }, [router]);
 
   const currentExercise = session?.exercises[currentIndex];
-  const totalSets = currentExercise
-    ? getSetCount(currentExercise.prescription)
-    : 0;
   const completedSets = currentExercise
     ? setLogs[currentExercise.id] ?? []
     : [];
@@ -270,8 +267,6 @@ export default function SessionPage() {
     [
       session,
       currentExercise,
-      currentIndex,
-      currentSetIndex,
       setLogs,
       persistSetLogs,
       athlete,
