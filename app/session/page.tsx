@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAthleteOrDefault } from "../../lib/athleteStore";
-import { useAthlete, useAthleteProgress } from "../../lib/clientState";
+import { useAuth, useAthlete, useAthleteProgress } from "../../lib/clientState";
 import { getBlueprintForMission } from "../../data/sessionBlueprints";
 import {
   findDislikeSwapOptions,
@@ -42,6 +42,9 @@ import { SetCard } from "../../components/session/SetCard";
 
 export default function SessionPage() {
   const router = useRouter();
+  const { user, hydrated: authHydrated, loadError: authLoadError } = useAuth();
+  const owner = user?.id ?? null;
+  const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
   const { athlete, hydrated: athleteHydrated, loadError: athleteLoadError } = useAthlete();
   const { progress, hydrated: progressHydrated, loadError: progressLoadError } = useAthleteProgress();
   const [session, setSession] = useState<TrainingSession | null>(null);
@@ -60,11 +63,17 @@ export default function SessionPage() {
   const [completionMessages, setCompletionMessages] = useState<string[]>([]);
 
   useEffect(() => {
+    if (!authHydrated || authLoadError) return;
+    if (!owner) {
+      router.replace("/login");
+      return;
+    }
     const workout = loadWorkout();
     if (!workout) {
       router.replace("/");
       return;
     }
+    setLoadedOwner(owner);
     setSession(workout.session);
     setDecision(workout.decision);
     const logs = loadSetLogs();
@@ -75,7 +84,7 @@ export default function SessionPage() {
     setCurrentIndex(resumeIndex);
     setCurrentSetIndex(position?.setIndex ?? (resumeExercise ? getSetCount(resumeExercise.prescription) - 1 : 0));
     setShowIntro(Object.keys(logs).length === 0 && Boolean(workout.session.sessionIntro || workout.session.prepFocus));
-  }, [router]);
+  }, [router, authHydrated, authLoadError, owner]);
 
   const currentExercise = session?.exercises[currentIndex];
   const completedSets = currentExercise
@@ -305,7 +314,7 @@ export default function SessionPage() {
 
   const canGoPrevious = currentIndex > 0 || currentSetIndex > 0;
 
-  if (athleteLoadError || progressLoadError) {
+  if (authLoadError || athleteLoadError || progressLoadError) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-950 px-6 text-white">
         <p role="alert">Unable to load your athlete data. Your workout draft is preserved in this tab.</p>
@@ -314,7 +323,7 @@ export default function SessionPage() {
     );
   }
 
-  if (!session || !athleteHydrated || !progressHydrated) {
+  if (!authHydrated || !owner || loadedOwner !== owner || !session || !athleteHydrated || !progressHydrated) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-neutral-400">
         Loading session…
