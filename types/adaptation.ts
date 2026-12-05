@@ -167,6 +167,7 @@ export type FatigueInput = {
   completionRate: number;
   exerciseOutcomes: SessionExerciseOutcome[];
   previousFatigue: number;
+  elapsedDays?: number;
   readinessStatus: "green" | "amber" | "red";
 };
 
