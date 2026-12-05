@@ -30,4 +30,5 @@ export type AthleteProgress = {
   onboarding?: AthleteOnboardingSnapshot;
   /** Day→mission assignments for the current calendar week (updated on schedule changes). */
   weekSchedule?: WeekSchedule;
+  objectiveWeekStart?: string;
 };
