@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_ATHLETE } from "../../data/athlete";
 import { buildDecision, buildScheduledDecision } from "../../engine/decisionEngine";
 import { buildSession } from "../../engine/sessionBuilder";
+import { completedFoundationSessions } from "../../engine/foundationWeekProgress";
 import { buildRecoveryDaySession, RECOVERY_OBJECTIVE } from "../../engine/recoveryDaySession";
 import { trainingRecoveryContext } from "../../engine/readiness";
 import {
@@ -244,7 +245,7 @@ export function Dashboard() {
   }, [athlete, isTodayTrainingDay, state, progress.sessionHistory, decision.readiness]);
 
   const foundationWeekActive = progress.onboarding?.foundationWeekActive ?? false;
-  const foundationDay = progress.sessionHistory.length + 1;
+  const foundationDay = completedFoundationSessions(progress.sessionHistory) + 1;
 
   const objectiveDayMap = useMemo(() => {
     const map = new Map<string, string>();
