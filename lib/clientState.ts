@@ -187,6 +187,10 @@ export function useAthlete() {
     loadAthlete()
       .then((next) => {
         if (!cancelled) { setAthlete(next); setHydrated(true); }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setLoadError(true);
+        console.error("Unable to hydrate athlete profile", error);
       });
 
     return () => {
