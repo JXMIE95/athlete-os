@@ -56,6 +56,37 @@ export function summarizeSession(
   };
 }
 
+/**
+ * Estimate delivered session minutes from the completed portion of each block.
+ * This is not measured elapsed time: the logger currently records set completion,
+ * not active duration. Weight effort by estimated minutes, not by log count.
+ */
+export function summarizeDeliveredWork(session: TrainingSession, setLogs: SessionSetLogs): {
+  estimatedCompletedMinutes: number; timeWeightedRPE: number | undefined;
+} {
+  let minutes = 0;
+  let weightedEffort = 0;
+  for (const entry of session.exercises) {
+    const expected = getSetCount(entry.prescription);
+    const estimated = entry.prescription.estimatedMinutes;
+    const blockMinutes = estimated !== undefined && Number.isFinite(estimated) && estimated > 0 ? estimated : 5;
+    const logs = [...new Map((setLogs[entry.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()].filter(log => log.quality !== "missed");
+    const perSet = blockMinutes / expected;
+    for (const log of logs) {
+      const reported = log.actualRPE;
+      const target = entry.prescription.targetRPE;
+      const effort = reported !== undefined && Number.isFinite(reported) && reported >= 0 && reported <= 10
+        ? reported : target !== undefined && Number.isFinite(target) && target >= 0 && target <= 10
+        ? target : isPreparationExercise(entry) ? 3 : 6;
+      minutes += perSet;
+      weightedEffort += perSet * effort;
+    }
+  }
+  return { estimatedCompletedMinutes: minutes, timeWeightedRPE: minutes > 0 ? weightedEffort / minutes : undefined };
+}
+
 /** A completed warm-up is not evidence that the mission itself was completed. */
 export function summarizeMissionWork(session: TrainingSession, setLogs: SessionSetLogs): SessionResultSummary {
   return summarizeSession({ ...session, exercises: session.exercises.filter(entry => !isPreparationExercise(entry)) }, setLogs);
