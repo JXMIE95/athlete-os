@@ -815,6 +815,10 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     exercise: input.exercise,
     prescription,
     selectionReason,
+    preparation: input.requirement.componentKind === "warmup" || input.requirement.componentKind === "prep",
+    slotPriority: input.requirement.priority === "optional" ? "optional" :
+      ["strength", "upper_push", "upper_pull", "power", "sprint", "conditioning"].includes(input.requirement.componentKind ?? "") ? "primary" :
+      ["accessory", "core", "carry", "single_leg"].includes(input.requirement.componentKind ?? "") ? "accessory" : "secondary",
   };
 }
 
