@@ -1,6 +1,7 @@
 import type { TrainingObjective } from "../types/objectives";
 import type { TrainingDebt } from "../types/trainingDebt";
 import type {
+  CompletedSessionResult,
   ExercisePerformanceRecord,
   SessionResultSummary,
 } from "../types/sessionResult";
@@ -58,6 +59,15 @@ export function summarizeSession(
 /** A completed warm-up is not evidence that the mission itself was completed. */
 export function summarizeMissionWork(session: TrainingSession, setLogs: SessionSetLogs): SessionResultSummary {
   return summarizeSession({ ...session, exercises: session.exercises.filter(entry => !isPreparationExercise(entry)) }, setLogs);
+}
+
+export function missionCompletionRate(result: CompletedSessionResult): number {
+  if (result.missionSummary) return result.missionSummary.completionRate;
+  // Existing saved workouts remain readable; recalculate where preparation
+  // was included in the legacy overall completion count.
+  return result.session.exercises.some(isPreparationExercise)
+    ? summarizeMissionWork(result.session, result.setLogs).completionRate
+    : result.summary.completionRate;
 }
 
 export function updateExercisePerformanceFromSession(
