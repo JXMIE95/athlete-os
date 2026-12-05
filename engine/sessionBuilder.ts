@@ -345,7 +345,9 @@ export function buildSession({
     buildContext?.blockContext?.weekInBlock ?? 1
   );
   const adaptation = buildContext?.adaptation;
+  const evaluatedTime = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
   const deprioritizeExerciseIds = buildExerciseDeprioritizeSet(sessionHistory, {
+    now: Number.isFinite(evaluatedTime) ? new Date(evaluatedTime) : undefined,
     sameWeekOnly: memoryPolicy.sameWeekOnly,
     withinDays: memoryPolicy.withinDays,
     maxSessions: adaptation?.backToBack ? 2 : memoryPolicy.maxSessions,
