@@ -694,6 +694,13 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     weightDecision = { ...weightDecision, weight: previousWeight, reason: "Load held — recovery or pain takes priority over progression." };
   }
 
+  // RULE: PR-028 — maintain safe working load during a deload, never progress.
+  if ((input.readiness.deloadRequired || input.state.deloadRequested) &&
+      previousWeight !== undefined && Number.isFinite(previousWeight) && previousWeight >= 0 &&
+      weightDecision.weight !== undefined && weightDecision.weight > previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Deload — working load held; no progression." };
+  }
+
   // RULE: RG-014 — amber strength work uses controlled tempo and reduced load.
   if (graphMeta.category === "strength" && d.readinessTier === "amber") {
     prescription.tempo = "41X1";
@@ -775,6 +782,22 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     const seconds = rest.includes("min") ? firstNumber * 60 : firstNumber;
     if (seconds < minimumSeconds) prescription.rest = d.readinessTier === "green" ? "90 sec" : "2 min";
     if (d.readinessTier === "amber" && prescription.sets !== undefined) prescription.sets = Math.min(3, prescription.sets);
+    prescription.estimatedMinutes = estimateMinutes(prescription);
+  }
+
+  // RULE: PR-028. Reduce working sets after goal-specific overrides, without
+  // undoing stronger pain or recovery limits. Preparation remains intact.
+  if ((input.readiness.deloadRequired || input.state.deloadRequested) &&
+      graphMeta.category !== "warmup" && input.requirement.componentKind !== "warmup" &&
+      !FLOW_PREP_IDS.has(input.exercise.id)) {
+    if (prescription.sets !== undefined) {
+      prescription.sets = Math.max(1, Math.round(prescription.sets * 0.7));
+    } else {
+      const minutes = prescription.duration?.match(/^(\d+)\s*min$/i);
+      if (minutes) prescription.duration = `${Math.max(1, Math.round(Number(minutes[1]) * 0.7))} min`;
+    }
+    prescription.progressionNotes = "Deload — no progression today. Pain and excessive effort may require further regression.";
+    prescription.notes = `${prescription.notes ?? ""} Deload: working volume reduced by approximately 30% (whole sets); safety limits take priority.`.trim();
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
 
