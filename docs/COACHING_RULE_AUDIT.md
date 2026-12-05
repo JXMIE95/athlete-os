@@ -71,8 +71,8 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-005 | Volume Before Intensity | Unverified | — |
 | PR-006 | Intensity Before Complexity Conditional | Unverified | — |
 | PR-007 | One Variable Per Mesocycle Step | Unverified | — |
-| PR-008 | RPE Undershoot Triggers Load Up | Partial | lib/progression.rules.test.ts RPE undershoot adjustment; integration not verified |
-| PR-009 | RPE Overshoot Triggers Load Down | Partial | lib/progression.rules.test.ts RPE overshoot adjustment; integration not verified |
+| PR-008 | RPE Undershoot Triggers Load Up | Partial | lib/progression.rules.test.ts undershoot increments; prescriptionEngine.ts readiness/pain load hold; missionWork.test.ts proves ramps do not manufacture progression streaks; full integration still unverified |
+| PR-009 | RPE Overshoot Triggers Load Down | Partial | lib/progression.rules.test.ts overshoot decrements; missionWork.test.ts excludes ramp evidence; full integration still unverified |
 | PR-010 | No Load Without Baseline or History | Partial | lib/progression.rules.test.ts unknown working weight omitted; all prescription paths not verified |
 | PR-011 | Beginner Load Percent Cap | Unverified | — |
 | PR-012 | Intermediate Load Percent Cap | Unverified | — |
@@ -187,7 +187,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-021 | Fatigue Score Metadata Usage | Unverified | — |
 | FM-022 | Recovery Score Tiebreak | Unverified | — |
 | FM-023 | Motivation Low Minor Penalty | Unverified | — |
-| FM-024 | Cumulative Red Two Days Deload | Partial | decisionEngine.ts recovery gate; athleteJourney.test.ts consecutive red sessions matches trigger; PR-028 deload not verified |
+| FM-024 | Cumulative Red Two Days Deload | Partial | decisionEngine.ts recovery gate; readiness.ts shared consecutive-red-session count; athleteJourney.test.ts and historyTime.test.ts; PR-028 volume deload remains unverified |
 | FM-025 | Green Two Days Progression Allowed | Unverified | — |
 | FM-026 | Pain Moderate Volume Cut | Unverified | — |
 | FM-027 | Severe Pain No High Joint Stress | Unverified | — |
@@ -196,7 +196,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-030 | Athlete Fatigue Cost Objective Weighting | Unverified | — |
 | FM-031 | No Cramming Missed Volume | Unverified | — |
 | FM-032 | Missed Session Accessory Drop | Unverified | — |
-| FM-033 | Weekly Hard Session Cap | Partial | decisionEngine.ts hard-session recovery gate; athleteJourney.test.ts seven-day fatigue-cost count |
+| FM-033 | Weekly Hard Session Cap | Partial | readiness.ts shared seven-day mission-fatigue metadata count; decisionEngine.ts recovery gate; athleteJourney.test.ts and historyTime.test.ts; threshold 65 is existing provisional interpretation and gate is stricter than documented bias |
 | FM-034 | Soreness High Eccentric Limit | Unverified | — |
 | FM-035 | Readiness Calculated Not Entered | Unverified | — |
 | CD-001 | Conditioning Owns Capacity Mission | Unverified | — |
@@ -381,7 +381,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | DT-020 | Mission ID Maps Blueprint | Unverified | — |
 | DT-021 | Blueprint Block Order Immutable | Unverified | — |
 | DT-022 | Core Components Before Filler Flag | Unverified | — |
-| DT-040 | Debt Boosts Mission Score | Unverified | — |
+| DT-040 | Debt Boosts Mission Score | Partial | decisionEngine.ts and objectivePlanner.ts use successful mission exposure and evaluation date; shared historyTime.test.ts and athleteJourney.test.ts; missionSummary history integration pending latest CI |
 | DT-041 | Debt Reason In Decision | Unverified | — |
 | DT-042 | Active Objectives Pending First | Unverified | — |
 | DT-043 | Low Time Penalize High Fatigue Mission | Unverified | — |
