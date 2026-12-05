@@ -3,7 +3,7 @@
 import { AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAthleteOrDefault } from "../../lib/athleteStore";
 import { useAthlete, useAthleteProgress } from "../../lib/clientState";
 import { getBlueprintForMission } from "../../data/sessionBlueprints";
@@ -54,6 +54,8 @@ export default function SessionPage() {
   const [swapKind, setSwapKind] = useState<ExerciseSwapKind | null>(null);
   const [swapOptions, setSwapOptions] = useState<ExerciseSwapOption[]>([]);
   const [finished, setFinished] = useState(false);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [completionMessages, setCompletionMessages] = useState<string[]>([]);
 
@@ -204,7 +206,7 @@ export default function SessionPage() {
 
   const handleLogSet = useCallback(
     async (log: SetLog) => {
-      if (!session || !currentExercise) return;
+      if (!session || !currentExercise || savingRef.current) return;
 
       const exerciseId = currentExercise.id;
       const existing = setLogs[exerciseId] ?? [];
@@ -220,11 +222,17 @@ export default function SessionPage() {
 
       if (isLastSet && isLastExercise) {
         const workout = loadWorkout();
+        if (!workout) {
+          setSaveError('Workout draft is unavailable. Return to the dashboard before continuing.');
+          return;
+        }
         if (workout) {
           const checkIn = loadCheckIn();
           const resultId = sessionStorage.getItem('athlete-result-id') ?? crypto.randomUUID();
           sessionStorage.setItem('athlete-result-id', resultId);
           setSaveError(null);
+          savingRef.current = true;
+          setSaving(true);
           try {
           const outcome = await completeSession({
             resultId,
@@ -241,6 +249,9 @@ export default function SessionPage() {
           } catch {
             setSaveError('Your workout is still saved on this device. Please retry the final set to save your session.');
             return;
+          } finally {
+            savingRef.current = false;
+            setSaving(false);
           }
         }
         clearSetLogs();
@@ -374,10 +385,11 @@ export default function SessionPage() {
           <p className="label mt-3">{session.title}</p>
         </header>
 
+        {saving && <p role="status" className="mb-4 text-neutral-300">Saving your session…</p>}
         {saveError && <p role="alert" className="mb-4 rounded-xl border border-amber-700 p-3 text-amber-300">{saveError}</p>}
         {!showIntro && (
           <ProgressBar
-            current={completedSetSteps + 1}
+            current={Math.min(totalSetSteps, completedSetSteps + 1)}
             total={totalSetSteps}
             label={`Exercise ${currentIndex + 1} of ${session.exercises.length}`}
             sublabel={`${completedSetSteps}/${totalSetSteps} sets`}
