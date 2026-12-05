@@ -68,7 +68,7 @@ describe("Longitudinal athlete journeys", () => {
         }
         consecutiveRedSessions = readiness.status === "red" ? consecutiveRedSessions + 1 : 0;
         const mission = decision.chosenObjective;
-        const { session } = buildSession({ athlete, state, mission, objectives: progress.objectives,
+        const { session } = buildSession({ athlete, state, mission, evaluatedAt: completedAt, objectives: progress.objectives,
           exercisePerformance: progress.exercisePerformance, sessionHistory: progress.sessionHistory,
           persistedDebt: progress.trainingDebt, learningProfile: progress.learning, readinessOverride: readiness });
         expect(Number.isFinite(session.duration)).toBe(true);
