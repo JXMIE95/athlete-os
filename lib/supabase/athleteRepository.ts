@@ -8,7 +8,11 @@ export async function getCurrentUserId(): Promise<string | null> {
   const supabase = createClient();
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
+  // A missing session is a legitimate guest state. Network or auth failures
+  // must never silently redirect signed-in writes into guest storage.
+  if (error && error.name !== "AuthSessionMissingError") throw error;
   return user?.id ?? null;
 }
 
