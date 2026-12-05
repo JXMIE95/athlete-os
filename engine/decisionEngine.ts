@@ -1,3 +1,4 @@
+import { completedFoundationSessions } from "./foundationWeekProgress";
 import { missionCompletionRate } from "./sessionProgressUpdates";
 import { selectTrainingBlueprint } from "./blueprintEngine";
 import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
@@ -65,7 +66,7 @@ export function buildDecision({
   onboarding,
   sessionHistory = [],
   evaluatedAt,
-  foundationSessionsCompleted = sessionHistory.length,
+  foundationSessionsCompleted = completedFoundationSessions(sessionHistory, evaluatedAt),
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
@@ -252,7 +253,7 @@ export function buildScheduledDecision({
   onboarding,
   sessionHistory = [],
   evaluatedAt,
-  foundationSessionsCompleted = sessionHistory.length,
+  foundationSessionsCompleted = completedFoundationSessions(sessionHistory, evaluatedAt),
   recentHardSessions = 0,
   consecutiveRedSessions = 0,
   scheduledObjective,
