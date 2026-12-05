@@ -150,13 +150,10 @@ export function useAthleteProgress() {
 
     loadAthleteProgress()
       .then((next) => {
-        if (!cancelled) setProgress(next);
+        if (!cancelled) { setProgress(next); setHydrated(true); }
       })
       .catch((error: unknown) => {
         console.error('Unable to hydrate athlete data', error);
-      })
-      .finally(() => {
-        if (!cancelled) setHydrated(true);
       });
 
     return () => {
@@ -186,10 +183,7 @@ export function useAthlete() {
 
     loadAthlete()
       .then((next) => {
-        if (!cancelled) setAthlete(next);
-      })
-      .finally(() => {
-        if (!cancelled) setHydrated(true);
+        if (!cancelled) { setAthlete(next); setHydrated(true); }
       });
 
     return () => {
