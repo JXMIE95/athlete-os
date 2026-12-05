@@ -23,10 +23,12 @@ const CHECK_IN_KEY = "athlete-check-in";
 const SESSION_KEY = "athlete-session";
 const DECISION_KEY = "athlete-decision";
 const SET_LOGS_KEY = "athlete-set-logs";
+const WORKOUT_STATE_KEY = "athlete-workout-check-in";
 
 export type StoredWorkout = {
   session: TrainingSession;
   decision: CoachDecision;
+  state?: AthleteState;
 };
 
 export function createDefaultPainState(): Record<PainArea, PainStatus> {
@@ -63,6 +65,9 @@ export function saveWorkout(workout: StoredWorkout): void {
   sessionStorage.removeItem('athlete-result-id');
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(workout.session));
   sessionStorage.setItem(DECISION_KEY, JSON.stringify(workout.decision));
+  const state = workout.state ?? loadCheckIn();
+  if (state) sessionStorage.setItem(WORKOUT_STATE_KEY, JSON.stringify(state));
+  else sessionStorage.removeItem(WORKOUT_STATE_KEY);
 }
 
 export function loadWorkout(): StoredWorkout | null {
@@ -75,16 +80,25 @@ export function loadWorkout(): StoredWorkout | null {
     return {
       session: JSON.parse(sessionRaw) as TrainingSession,
       decision: JSON.parse(decisionRaw) as CoachDecision,
+      state: loadWorkoutCheckIn(),
     };
   } catch {
     return null;
   }
 }
 
+function loadWorkoutCheckIn(): AthleteState | undefined {
+  const raw = sessionStorage.getItem(WORKOUT_STATE_KEY);
+  if (!raw) return undefined;
+  try { return JSON.parse(raw) as AthleteState; }
+  catch { return undefined; }
+}
+
 export function clearWorkout(): void {
   if (typeof window === "undefined") return;
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(DECISION_KEY);
+  sessionStorage.removeItem(WORKOUT_STATE_KEY);
   sessionStorage.removeItem('athlete-result-id');
 }
 
