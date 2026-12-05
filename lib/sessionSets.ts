@@ -1,3 +1,4 @@
+import type { SessionExercise } from "../types/sessionExercise";
 import type { Prescription } from "../types/prescription";
 
 export function getSetCount(prescription: Prescription): number {
@@ -35,4 +36,10 @@ export function countLoggedSets(exercises: SetPlanEntry[], logs: LoggedSetNumber
       .filter(n => Number.isInteger(n) && n >= 1 && n <= count));
     return total + valid.size;
   }, 0);
+}
+
+/** Preserve mobility and power working slots while excluding real preparation. */
+export function isPreparationExercise(entry: SessionExercise): boolean {
+  return Boolean(entry.preparation || entry.rampSet || entry.exercise.category === "warmup" ||
+    entry.sessionPhase === "raise" || entry.sessionPhase === "activate" || entry.id.includes("-prep-"));
 }
