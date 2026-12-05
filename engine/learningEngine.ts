@@ -1,7 +1,6 @@
 import type { Athlete } from "../types/athlete";
 import type { Equipment, ExerciseCategory } from "../types/exercise";
 import type { BlueprintId, MovementPattern } from "../types/movement";
-import { canonicalPattern } from "../types/movement";
 import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
 import type { SessionExerciseOutcome } from "../types/adaptation";
@@ -24,7 +23,8 @@ import type {
   ResponderType,
   StimulusType,
 } from "../types/learning";
-import { getSetCount } from "../lib/sessionSets";
+import { isPreparationExercise } from "../lib/sessionSets";
+import { analyzeExerciseOutcomes } from "./adaptationEngine";
 
 const MIN_EVIDENCE = 3;
 const STRONG_EVIDENCE = 5;
@@ -36,7 +36,7 @@ const MIN_SCORE = -100;
 
 const LOWER_PATTERNS: MovementPattern[] = ["squat", "hinge", "lunge", "step"];
 const UPPER_PATTERNS: MovementPattern[] = ["push", "pull", "throw"];
-const SPRINT_PATTERNS: MovementPattern[] = ["sprint", "locomotion", "change_direction"];
+const SPRINT_PATTERNS: MovementPattern[] = ["sprint", "change_direction"];
 const POWER_PATTERNS: MovementPattern[] = ["jump", "land", "throw", "sprint"];
 const UNILATERAL_PATTERNS: MovementPattern[] = ["lunge", "step"];
 const POSTERIOR_PATTERNS: MovementPattern[] = ["hinge", "pull"];
@@ -154,57 +154,6 @@ function decayProfile(profile: AthleteLearningProfile): void {
   }
 }
 
-function analyzeOutcomes(result: CompletedSessionResult): SessionExerciseOutcome[] {
-  const outcomes: SessionExerciseOutcome[] = [];
-
-  for (const sessionExercise of result.session.exercises) {
-    const expected = getSetCount(sessionExercise.prescription);
-    const logs = result.setLogs[sessionExercise.id] ?? [];
-    const completedLogs = logs.filter((l) => l.quality !== "missed");
-    const setsCompleted = completedLogs.length;
-    const skipped = setsCompleted === 0;
-    const completed = setsCompleted > 0 && setsCompleted >= expected * 0.6;
-
-    const rpeValues = completedLogs
-      .map((l) => l.actualRPE)
-      .filter((v): v is number => v !== undefined);
-    const averageRPE =
-      rpeValues.length > 0
-        ? rpeValues.reduce((a, b) => a + b, 0) / rpeValues.length
-        : undefined;
-
-    const targetRPE = sessionExercise.prescription.targetRPE;
-    const exceededPrescription =
-      completed &&
-      averageRPE !== undefined &&
-      targetRPE !== undefined &&
-      averageRPE <= targetRPE - 1.5;
-    const failedPrescription =
-      skipped ||
-      setsCompleted < expected * 0.4 ||
-      (averageRPE !== undefined &&
-        targetRPE !== undefined &&
-        averageRPE >= targetRPE + 1.5);
-
-    outcomes.push({
-      sessionExerciseId: sessionExercise.id,
-      exerciseId: sessionExercise.exercise.id,
-      pattern: canonicalPattern(sessionExercise.exercise.movementPattern),
-      category: sessionExercise.exercise.category,
-      completed,
-      skipped,
-      setsCompleted,
-      setsExpected: expected,
-      averageRPE,
-      targetRPE,
-      exceededPrescription,
-      failedPrescription,
-    });
-  }
-
-  return outcomes;
-}
-
 function inferStimuli(
   outcome: SessionExerciseOutcome,
   sessionDuration: number,
@@ -212,6 +161,7 @@ function inferStimuli(
 ): StimulusType[] {
   const stimuli: StimulusType[] = [];
   const { category, pattern } = outcome;
+  if (outcome.preparation) return ["recovery"];
 
   if (category === "strength" || category === "accessory") stimuli.push("strength");
   if (category === "power" || POWER_PATTERNS.includes(pattern)) {
@@ -240,6 +190,7 @@ function sessionBodyFocus(outcomes: SessionExerciseOutcome[]): "upper" | "lower"
   let power = 0;
 
   for (const o of outcomes) {
+    if (o.preparation || o.skipped) continue;
     if (LOWER_PATTERNS.includes(o.pattern)) lower += 1;
     if (UPPER_PATTERNS.includes(o.pattern)) upper += 1;
     if (SPRINT_PATTERNS.includes(o.pattern)) sprint += 1;
@@ -287,10 +238,11 @@ export function updateExercisePreferences(
   const events: LearningEvent[] = [];
   const painBlocksPreference = maxPainSeverity(state) >= 6;
 
-  for (let i = 0; i < result.session.exercises.length; i += 1) {
-    const sessionExercise = result.session.exercises[i];
-    const outcome = outcomes[i];
-    if (!outcome) continue;
+  const outcomesById = new Map(outcomes.map(outcome => [outcome.sessionExerciseId, outcome]));
+  for (const sessionExercise of result.session.exercises) {
+    const outcome = outcomesById.get(sessionExercise.id);
+    if (!outcome || outcome.exerciseId !== sessionExercise.exercise.id ||
+        outcome.preparation || isPreparationExercise(sessionExercise)) continue;
 
     const { exercise } = sessionExercise;
     const existing =
@@ -527,6 +479,7 @@ export function updateMovementProfile(
   const events: LearningEvent[] = [];
 
   for (const outcome of outcomes) {
+    if (outcome.preparation) continue;
     const pattern = outcome.pattern;
     const existing: MovementPreference = profile.movementPreferences[pattern] ?? {
       pattern,
@@ -1293,13 +1246,13 @@ export function processLearning(input: LearningSessionInput): LearningOutcome {
   } = input;
 
   const profile =
-    progress.learning ?? createDefaultLearningProfile(athlete.id);
+    progress.learning ? structuredClone(progress.learning) : createDefaultLearningProfile(athlete.id);
 
   if (profile.sessionsProcessed > 0) {
     decayProfile(profile);
   }
 
-  const outcomes = providedOutcomes ?? analyzeOutcomes(result);
+  const outcomes = providedOutcomes ?? analyzeExerciseOutcomes(result);
   const allEvents: LearningEvent[] = [];
 
   allEvents.push(
