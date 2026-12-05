@@ -369,7 +369,7 @@ function scoreExercise(
   const newerThanCandidate = (sourceId: string) => {
     const sourceDate = context.exercisePerformance?.[sourceId]?.lastCompletedAt;
     const candidateDate = context.exercisePerformance?.[exercise.id]?.lastCompletedAt;
-    return !!sourceDate && (!candidateDate || Date.parse(sourceDate) > Date.parse(candidateDate));
+    return !!sourceDate && Number.isFinite(Date.parse(sourceDate)) && (!candidateDate || !Number.isFinite(Date.parse(candidateDate)) || Date.parse(sourceDate) > Date.parse(candidateDate));
   };
   // RULE: RG-002, RG-006 — repeated excessive effort favours an established easier variation.
   const regressionSource = Object.values(EXERCISES).find(previous =>
@@ -385,7 +385,7 @@ function scoreExercise(
     factors.push("established regression after repeated excessive effort");
   }
   // RULE: PR-015 — established progression options only, after three successful exposures.
-  if (context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4)) {
+  if (context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4) && !(context.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern))) {
     const source = Object.values(EXERCISES).find(previous =>
       (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
       newerThanCandidate(previous.id) &&
@@ -393,7 +393,8 @@ function scoreExercise(
       previous.category === exercise.category &&
       previous.movementPattern === exercise.movementPattern &&
       graphMatchesIntent(graph, requirement.intent) &&
-      graphFor(previous).difficulty < graph.difficulty);
+      graphFor(previous).difficulty + 1 === graph.difficulty &&
+      previous.equipment.some(item => exercise.equipment.includes(item)));
     if (source) {
       score += 35;
       factors.push("earned exercise progression");
