@@ -164,6 +164,7 @@ export function Dashboard() {
       sessionsLast7Days: recent(7).length,
       lowerBodySessionsLast3: recent(3).filter(entry => entry.objectiveId === "lower-force").length,
       fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
+          accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * Math.max(0, (now - Date.parse(progress.sessionHistory[0]?.completedAt ?? new Date(now).toISOString())) / 86400000)),
     });
     const baseInput = {
       readinessOverride,
@@ -192,6 +193,7 @@ export function Dashboard() {
     progress.weekSchedule?.coachNotes,
     progress.sessionHistory,
     progress.learning,
+    progress.adaptation,
     isTodayTrainingDay,
     todayPlanDay?.mission,
   ]);
