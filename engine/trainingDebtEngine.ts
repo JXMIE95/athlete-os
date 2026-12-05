@@ -1,3 +1,4 @@
+import { missionCompletionRate } from "./sessionProgressUpdates";
 import { isPreparationExercise } from "../lib/sessionSets";
 import type { SessionComponentKind } from "../types/sessionBlueprint";
 import type { Exercise } from "../types/exercise";
@@ -171,7 +172,7 @@ function sessionExposure(
   for (const result of sessions) {
     const completedAt = result.completedAt;
 
-    if (result.summary.completionRate < 0.7) {
+    if (missionCompletionRate(result) < 0.7) {
       reducedVolumeCount += 1;
     }
     if (result.summary.averageRPE !== undefined && result.summary.averageRPE >= 8.5) {
@@ -550,7 +551,7 @@ export function calculateQualityDebt(
   }
 
   for (const result of sessions) {
-    if (result.summary.completionRate < 0.5) {
+    if (missionCompletionRate(result) < 0.5) {
       const objective = result.objectiveId;
       if (objective.toLowerCase().includes("lower")) {
         addQualityDebt(qualityDebt, "strength", 15);
@@ -559,7 +560,7 @@ export function calculateQualityDebt(
         addQualityDebt(qualityDebt, "power", 15);
       }
     }
-    if (result.summary.completionRate < 0.7 && result.summary.completionRate >= 0.4) {
+    if (missionCompletionRate(result) < 0.7 && missionCompletionRate(result) >= 0.4) {
       addQualityDebt(qualityDebt, "work_capacity", 8);
     }
   }
