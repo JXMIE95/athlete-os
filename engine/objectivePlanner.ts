@@ -910,7 +910,7 @@ export function ensureWeeklyObjectives(
 
 
 
-  if (needsWeeklyObjectiveRefresh(progress.sessionHistory, objectives, now)) {
+  if (progress.objectiveWeekStart ? progress.objectiveWeekStart !== weekStartIso : needsWeeklyObjectiveRefresh(progress.sessionHistory, objectives, now)) {
 
     // FM-031: carry missed planned missions forward as priority, never extra volume.
     const nextObjectives = buildWeeklyObjectivesFromGoals(athlete.goals, competition);
@@ -987,9 +987,9 @@ export function ensureWeeklyObjectives(
 
     );
 
-    changed = slotted.some(
+    changed = changed || slotted.some(
 
-      (objective, index) => objective.status !== objectives[index]?.status
+      (objective, index) => objective.status !== objectives.find(o => o.id === objective.id)?.status
 
     );
 
@@ -1001,11 +1001,11 @@ export function ensureWeeklyObjectives(
 
   return {
 
-    progress: { ...progress, objectives, weekSchedule, trainingDebt },
+    progress: { ...progress, objectives, weekSchedule, trainingDebt, objectiveWeekStart: weekStartIso },
 
     reasons,
 
-    changed,
+    changed: changed || progress.objectiveWeekStart !== weekStartIso,
 
   };
 
