@@ -187,6 +187,7 @@ export async function completeSession({
   resultId?: string;
   readinessStatus?: CompletedSessionResult['readinessStatus'];
 }): Promise<SessionCompletionOutcome> {
+  const completionOwner = await getCurrentUserId();
   const progress = await loadAthleteProgress();
   const resolvedAthlete =
     athlete ?? (await loadAthlete()) ?? getAthleteOrDefault();
@@ -205,6 +206,7 @@ export async function completeSession({
     blueprintId: blueprintId ?? progress.adaptation?.blueprintId ?? "strength",
   });
   const userId = await getCurrentUserId();
+  if (userId !== completionOwner) throw new Error('Account changed during session completion');
   selectStorageOwner(userId);
   if (userId) {
     const persistedResult = outcome.progress.sessionHistory.find(entry => entry.id === result.id) ?? result;
@@ -237,13 +239,13 @@ export function getCachedProgress(): AthleteProgress {
 }
 
 export async function resetAthleteProgress(): Promise<void> {
+  const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   if (typeof window !== "undefined") {
     localStorage.removeItem(scopedKey(PROGRESS_KEY));
   }
   progressCache = createInitialProgress();
 
-  const userId = await getCurrentUserId();
-  selectStorageOwner(userId);
   if (userId) {
     await upsertAthleteProgress(userId, progressCache);
   }
@@ -269,6 +271,8 @@ export async function resetAllAthleteData(): Promise<void> {
 
 /** Clear profile + progress (local + cloud) and return to onboarding */
 export async function restartOnboarding(): Promise<void> {
+  const userId = await getCurrentUserId();
+  selectStorageOwner(userId);
   clearAthleteProfile();
   progressCache = createInitialProgress();
 
@@ -276,8 +280,6 @@ export async function restartOnboarding(): Promise<void> {
     localStorage.removeItem(scopedKey(PROGRESS_KEY));
   }
 
-  const userId = await getCurrentUserId();
-  selectStorageOwner(userId);
   if (userId) {
     await deleteAthlete(userId);
     await upsertAthleteProgress(userId, createInitialProgress());
