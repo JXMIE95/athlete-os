@@ -125,7 +125,7 @@ export function processSessionCompletion(
       ...progress,
       objectives: objectivesUpdate.objectives,
       trainingDebt,
-      sessionHistory: [result, ...progress.sessionHistory].slice(0, 50),
+      sessionHistory: [{ ...result, missionSummary: summary }, ...progress.sessionHistory].slice(0, 50),
       exercisePerformance,
       adaptation: progress.adaptation,
       learning: progress.learning,
@@ -156,5 +156,6 @@ export function buildCompletedSessionResult({
     objectiveName,
     setLogs,
     summary: summarizeSession(session, setLogs),
+    missionSummary: summarizeMissionWork(session, setLogs),
   };
 }
