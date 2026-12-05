@@ -730,8 +730,8 @@ export function processCompletedSession(
 ): AdaptationOutcome {
   const { result, progress, athlete, state, blueprintId } = input;
   const summary = summarizeSession(result.session, result.setLogs);
-  const resultWithSummary = { ...result, summary };
   const workSummary = summarizeMissionWork(result.session, result.setLogs);
+  const resultWithSummary = { ...result, summary, missionSummary: workSummary };
 
   const objectivesUpdate = updateObjectivesAfterSession(
     progress.objectives,
