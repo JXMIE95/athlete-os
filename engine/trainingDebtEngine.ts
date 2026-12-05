@@ -143,6 +143,7 @@ function sessionExposure(
 ): {
   patterns: Set<MovementPattern>;
   qualities: Set<AthleticQuality>;
+  lastQualityAt: Partial<Record<AthleticQuality, string>>;
   categories: Set<string>;
   lastPatternAt: Partial<Record<MovementPattern, string>>;
   mobilitySkipCount: number;
@@ -153,6 +154,11 @@ function sessionExposure(
 } {
   const patterns = new Set<MovementPattern>();
   const qualities = new Set<AthleticQuality>();
+  const lastQualityAt: Partial<Record<AthleticQuality, string>> = {};
+  const creditQuality = (quality: AthleticQuality, date: string) => {
+    qualities.add(quality);
+    if (!lastQualityAt[quality] || Date.parse(date) > Date.parse(lastQualityAt[quality]!)) lastQualityAt[quality] = date;
+  };
   const categories = new Set<string>();
   const lastPatternAt: Partial<Record<MovementPattern, string>> = {};
   let mobilitySkipCount = 0;
@@ -182,10 +188,10 @@ function sessionExposure(
       if (ex.category !== "warmup" && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
         // A movement pattern alone does not establish its training stimulus.
         const graph = resolveExercise(ex).graph;
-        qualities.add(graph.primaryAthleticQuality);
+        creditQuality(graph.primaryAthleticQuality, completedAt);
         // Secondary qualities are not automatically credited as a full training stimulus.
         if (graph.primaryAthleticQuality === "endurance" && ex.category === "conditioning") {
-          qualities.add("work_capacity");
+          creditQuality("work_capacity", completedAt);
         }
         categories.add(ex.category);
         categories.add(canonicalPattern(ex.movementPattern));
@@ -229,6 +235,7 @@ function sessionExposure(
   return {
     patterns,
     qualities,
+    lastQualityAt,
     categories,
     lastPatternAt,
     mobilitySkipCount,
@@ -530,7 +537,10 @@ export function calculateQualityDebt(
   const qualityDebt: QualityDebt = {};
   if (sessions.length > 0) {
     for (const quality of ["strength", "power", "endurance", "mobility"] as const) {
-      if (!exposure.qualities.has(quality)) addQualityDebt(qualityDebt, quality, 20);
+      const last = exposure.lastQualityAt[quality];
+      const reference = Math.max(...sessions.map(s => Date.parse(s.completedAt)));
+      if (!last) addQualityDebt(qualityDebt, quality, 20);
+      else addQualityDebt(qualityDebt, quality, clamp((daysSince(last, reference) - STALENESS_DAYS_THRESHOLD) * 3, 0, 35));
     }
   }
 
