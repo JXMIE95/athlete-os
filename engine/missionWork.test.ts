@@ -3,7 +3,7 @@ import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { findExerciseById } from "../data/exerciseLibrary";
-import { calculateFatigue } from "./adaptationEngine";
+import { calculateFatigue, calculateSessionFatigueLoad } from "./adaptationEngine";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { summarizeMissionWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -63,5 +63,45 @@ describe("mission work versus preparation", () => {
     const working = calculateFatigue({ ...base, exerciseOutcomes: [outcome] });
     const preparation = calculateFatigue({ ...base, exerciseOutcomes: [{ ...outcome, preparation: true }] });
     expect(working - preparation).toBeCloseTo(2);
+  });
+});
+
+describe("fatigue and evidence integrity", () => {
+  it("decays fatigue according to elapsed time, including same-day sessions", () => {
+    const input = { sessionDuration: 60, averageRPE: 6, completionRate: 1, previousFatigue: 50, readinessStatus: "green" as const, exerciseOutcomes: [] };
+    const gross = calculateSessionFatigueLoad(input);
+    expect(calculateFatigue({ ...input, elapsedDays: 0 })).toBeCloseTo(50 + gross, 1);
+    expect(calculateFatigue({ ...input, elapsedDays: 2 })).toBeCloseTo(42 + gross, 1);
+    expect(calculateSessionFatigueLoad({ ...input, previousFatigue: 100 })).toBe(gross);
+    expect(calculateFatigue({ ...input, completionRate: 0, elapsedDays: 2 })).toBe(42);
+  });
+
+  it("joins learning evidence to working exercises by ID, not array position", () => {
+    const other = findExerciseById("bench-press")!;
+    const workout = session([entry("ramp", { rampSet: true }), entry("working"), entry("other", { exercise: other })]);
+    const setLogs = { ramp: [log(1, 20)], working: [log(1, 40, "missed")], other: [log(1, 40)] };
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    const result = { id: "learning-evidence", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", setLogs, summary: summarizeSession(workout, setLogs) };
+    const next = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }).progress;
+    expect(next.learning?.exercisePreferences[exercise.id]?.skipCount).toBe(1);
+    expect(next.learning?.exercisePreferences[exercise.id]?.successCount).toBe(0);
+    expect(next.learning?.exercisePreferences[other.id]?.successCount).toBe(1);
+    const snapshot = structuredClone(next.learning);
+    processSessionCompletion(next, { ...result, id: "second", completedAt: "2026-07-18T10:00:00Z" }, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE });
+    expect(next.learning).toEqual(snapshot);
+  });
+
+  it("does not treat a successful deload as evidence for working-load progression", () => {
+    const workout = { ...session([entry("working")]), isDeloadSession: true };
+    const logs = { working: [log(1, 40)] };
+    const record = updateExercisePerformanceFromSession({}, workout, logs, date)[exercise.id];
+    expect(record.lastWeight).toBe(40);
+    expect(record.consecutiveUnderTarget).toBe(0);
+    expect(record.lastRPE).toBeUndefined();
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    const result = { id: "deload", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", setLogs: logs, readinessStatus: "green" as const, summary: summarizeSession(workout, logs) };
+    const next = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }).progress;
+    expect(next.adaptation?.progressionFlags).toEqual([]);
+    expect(next.adaptation?.consecutiveStrongSessions).toBe(0);
   });
 });
