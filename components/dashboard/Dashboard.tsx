@@ -65,8 +65,8 @@ function greeting(): string {
 export function Dashboard() {
   const router = useRouter();
   const { state, setState, hydrated } = useCheckInState();
-  const { athlete, hydrated: athleteHydrated, updateAthlete } = useAthlete();
-  const { progress, hydrated: progressHydrated, refreshProgress, updateProgress } =
+  const { athlete, hydrated: athleteHydrated, loadError: athleteLoadError, updateAthlete } = useAthlete();
+  const { progress, hydrated: progressHydrated, loadError: progressLoadError, refreshProgress, updateProgress } =
     useAthleteProgress();
   const [showWeekPlan, setShowWeekPlan] = useState(false);
   const [showTrainingDays, setShowTrainingDays] = useState(false);
@@ -399,6 +399,9 @@ export function Dashboard() {
     });
   }
 
+  if (athleteLoadError || progressLoadError) {
+    return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-950 p-6 text-white"><h1>Unable to load your training data</h1><p role="alert">Check your connection and retry. No new training will be prescribed until your data loads.</p><button className="btn-ghost" onClick={() => window.location.reload()}>Retry</button></main>;
+  }
   if (!hydrated || !progressHydrated || !athleteHydrated || !athlete) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-neutral-400">
