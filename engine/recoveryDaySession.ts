@@ -12,6 +12,7 @@ import { calculateReadiness, type ReadinessReport } from "./readiness";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
 import { getActivePainAreas } from "./painAdaptation";
+import { mostRecentTrainingSession } from "./sessionAdaptation";
 
 export const RECOVERY_OBJECTIVE_ID = "recovery-movement";
 
@@ -39,9 +40,9 @@ type RecoverySlot = {
 };
 
 function inferRecoveryFocus(
-  sessionHistory: CompletedSessionResult[]
+  sessionHistory: CompletedSessionResult[], now = new Date()
 ): RecoveryFocus {
-  const last = sessionHistory[0];
+  const last = mostRecentTrainingSession(sessionHistory, now);
   if (!last) return "full";
 
   if (last.objectiveId === "upper-strength") return "upper";
@@ -193,14 +194,18 @@ export function buildRecoveryDaySession({
   state,
   sessionHistory = [],
   readiness = calculateReadiness(state),
+  evaluatedAt,
 }: {
   athlete: Athlete;
   state: AthleteState;
   sessionHistory?: CompletedSessionResult[];
   readiness?: ReadinessReport;
+  evaluatedAt?: string;
 }): { session: TrainingSession; reasons: string[] } {
+  const parsed = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
+  const now = Number.isFinite(parsed) ? new Date(parsed) : new Date();
   const lookup = listedExerciseLookup(athlete, state, readiness);
-  const focus = inferRecoveryFocus(sessionHistory);
+  const focus = inferRecoveryFocus(sessionHistory, now);
   const slots = buildRecoverySlots(athlete, state, focus, readiness);
   const used = new Set<string>();
   let exercises: SessionExercise[] = [];
@@ -250,9 +255,9 @@ export function buildRecoveryDaySession({
 
   return {
     session: {
-      id: `recovery-${new Date().toISOString().slice(0, 10)}`,
+      id: `recovery-${now.toISOString().slice(0, 10)}`,
       week: 0,
-      day: new Date().getDay(),
+      day: now.getDay(),
       title: `${athlete.name}'s Recovery Movement`,
       mission:
         "Optional recovery day — breathe, mobilise, and move easy. This does not count toward weekly training missions.",
@@ -262,6 +267,7 @@ export function buildRecoveryDaySession({
       sessionIntro: `Recovery day on your schedule. This ${duration}-minute optional session focuses on ${focusLabel}, easy locomotion, and nervous system downshift. It will not advance or complete weekly missions.`,
       prepFocus: "Breath-led movement — stay submaximal throughout.",
       isRecoverySession: true,
+      isDeloadSession: readiness.deloadRequired === true,
     },
     reasons,
   };
