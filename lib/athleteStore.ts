@@ -95,33 +95,12 @@ function saveProgressToLocalStorage(progress: AthleteProgress): void {
   progressCache = progress;
 }
 
-async function migrateLocalStorageToSupabase(userId: string): Promise<void> {
-  const localAthlete = loadAthleteFromLocalStorage();
-  const localProgress = loadProgressFromLocalStorage();
-
-  if (localAthlete) {
-    const remoteAthlete = await fetchAthlete(userId);
-    if (!remoteAthlete) {
-      await upsertAthlete(userId, localAthlete);
-    }
-  }
-
-  if (localProgress) {
-    const remoteProgress = await fetchAthleteProgress(userId);
-    if (!remoteProgress) {
-      await upsertAthleteProgress(userId, localProgress);
-    }
-  }
-}
-
 export async function loadAthlete(): Promise<Athlete | null> {
   const userId = await getCurrentUserId();
   if (!userId) {
     athleteCache = loadAthleteFromLocalStorage();
     return athleteCache;
   }
-
-  await migrateLocalStorageToSupabase(userId);
 
   const remote = await fetchAthlete(userId);
   if (remote) {
@@ -130,17 +109,15 @@ export async function loadAthlete(): Promise<Athlete | null> {
     return athleteCache;
   }
 
-  athleteCache = loadAthleteFromLocalStorage();
-  return athleteCache ? normalizeAthlete(athleteCache) : null;
+  athleteCache = null;
+  return null;
 }
 
 export async function saveAthlete(athlete: Athlete): Promise<void> {
-  saveAthleteToLocalStorage(athlete);
-
   const userId = await getCurrentUserId();
+  if (userId) await upsertAthlete(userId, athlete);
+  saveAthleteToLocalStorage(athlete);
   if (!userId) return;
-
-  await upsertAthlete(userId, athlete);
 
   const progress = await loadAthleteProgress();
   if (progress.sessionHistory.length === 0 && progress.objectives.every(
@@ -156,8 +133,6 @@ export async function loadAthleteProgress(): Promise<AthleteProgress> {
     progressCache = loadProgressFromLocalStorage() ?? createInitialProgress();
     return progressCache;
   }
-
-  await migrateLocalStorageToSupabase(userId);
 
   const remote = await fetchAthleteProgress(userId);
   if (remote) {
@@ -176,12 +151,9 @@ export async function loadAthleteProgress(): Promise<AthleteProgress> {
 export async function saveAthleteProgress(
   progress: AthleteProgress
 ): Promise<void> {
-  saveProgressToLocalStorage(progress);
-
   const userId = await getCurrentUserId();
-  if (!userId) return;
-
-  await upsertAthleteProgress(userId, progress);
+  if (userId) await upsertAthleteProgress(userId, progress);
+  saveProgressToLocalStorage(progress);
 }
 
 export async function completeSession({
