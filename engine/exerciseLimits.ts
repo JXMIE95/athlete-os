@@ -61,7 +61,7 @@ export function deriveExerciseSelectionLimits(
   let maxDifficulty: number | undefined;
   const trainingAgeCap = TRAINING_AGE_DIFFICULTY_CEILING[athlete.trainingAge];
   if (readiness.score < 50) maxDifficulty = Math.min(2, trainingAgeCap);
-  else if (readiness.score < 70) maxDifficulty = Math.min(3, trainingAgeCap);
+  else if (readiness.status !== "green" || readiness.deloadRequired || state.deloadRequested) maxDifficulty = Math.min(3, trainingAgeCap);
   else maxDifficulty = trainingAgeCap;
 
   if (options?.foundationWeekActive) {
@@ -103,7 +103,7 @@ export function explosiveRestriction(
       (graph.prescriptionCategory === "power" || ["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(pattern))) {
     return "explosive work deferred for recovery";
   }
-  if ((pattern === "jump" || pattern === "sprint") && (painAt("knee") || painAt("ankle"))) {
+  if (["jump", "land", "sprint", "change_direction", "decelerate"].includes(pattern) && (painAt("knee") || painAt("ankle"))) {
     return "lower-limb pain limits impact work";
   }
   if (pattern === "throw" && painAt("shoulder")) {
