@@ -34,7 +34,7 @@ import {
   graphPatternMatches,
 } from "./exerciseGraph";
 import type { ExerciseGraphNode } from "../types/exerciseGraph";
-import { TRAINING_AGE_DIFFICULTY_CEILING, explosiveRestriction } from "./exerciseLimits";
+import { TRAINING_AGE_DIFFICULTY_CEILING, explosiveRestriction, noAdditionalJointStress } from "./exerciseLimits";
 export { deriveExerciseSelectionLimits } from "./exerciseLimits";
 
 export type ExerciseSelectionContext = {
@@ -371,23 +371,11 @@ function scoreExercise(
     const candidateDate = context.exercisePerformance?.[exercise.id]?.lastCompletedAt;
     return !!sourceDate && Number.isFinite(Date.parse(sourceDate)) && (!candidateDate || !Number.isFinite(Date.parse(candidateDate)) || Date.parse(sourceDate) > Date.parse(candidateDate));
   };
-  // RULE: RG-002, RG-006 — repeated excessive effort favours an established easier variation.
-  const regressionSource = Object.values(EXERCISES).find(previous =>
-    (context.exercisePerformance?.[previous.id]?.consecutiveOverTarget ?? 0) >= 2 &&
-    newerThanCandidate(previous.id) &&
-    previous.regressionOptions?.includes(exercise.id) &&
-    previous.category === exercise.category &&
-    previous.movementPattern === exercise.movementPattern &&
-    graphMatchesIntent(graph, requirement.intent) &&
-    graphFor(previous).difficulty > graph.difficulty);
-  if (regressionSource) {
-    score += 35;
-    factors.push("established regression after repeated excessive effort");
-  }
   // RULE: PR-015 — established progression options only, after three successful exposures.
   if (context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity >= 4) && !(context.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern))) {
     const source = Object.values(EXERCISES).find(previous =>
       (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
+      !context.exercisePerformance?.[previous.id]?.lastFormBreakdown && !context.exercisePerformance?.[previous.id]?.lastWorkIncomplete &&
       newerThanCandidate(previous.id) &&
       previous.progressionOptions?.includes(exercise.id) &&
       previous.category === exercise.category &&
@@ -461,7 +449,8 @@ export function rankExerciseCandidates(
       category: options?.category,
     });
 
-  return pool
+  const ranked = pool
+    .filter(exercise => graphPatternMatches(graphFor(exercise), requirement.pattern) && !context.excludeExerciseIds?.has(exercise.id))
     .map((exercise) =>
       scoreExercise(exercise, requirement, context, {
         category: options?.category,
@@ -470,6 +459,32 @@ export function rankExerciseCandidates(
     )
     .filter((entry) => entry.score > -500)
     .sort((a, b) => b.score - a.score);
+
+  // RULE: RG-006, RG-007 — use the most recent exposure in this movement
+  // family, not a stale failure on an earlier exercise. Only select from
+  // candidates that already passed the current safety and equipment filters.
+  const recent = Object.values(EXERCISES)
+    .filter(exercise => graphPatternMatches(graphFor(exercise), requirement.pattern) &&
+      (!options?.category || graphFor(exercise).prescriptionCategory === options.category) &&
+      graphMatchesIntent(graphFor(exercise), requirement.intent))
+    .map(exercise => ({ exercise, record: context.exercisePerformance?.[exercise.id] }))
+    .filter(entry => entry.record && Number.isFinite(Date.parse(entry.record.lastCompletedAt)))
+    .sort((a, b) => Date.parse(b.record!.lastCompletedAt) - Date.parse(a.record!.lastCompletedAt))[0];
+  if (!recent?.record || recent.record.lastWorkIncomplete || (recent.record.consecutiveOverTarget ?? 0) < 2) return ranked;
+  const source = recent.exercise;
+  const graph = graphFor(source);
+  const eligible = ranked.filter(entry => entry.exercise.id !== source.id &&
+    entry.exercise.movementPattern === source.movementPattern &&
+    entry.exercise.category === source.category &&
+    graphMatchesIntent(graphFor(entry.exercise), requirement.intent) &&
+    noAdditionalJointStress(entry.exercise, source));
+  const links = [...new Set([...source.regressionOptions, ...graph.regressionOptions])];
+  const linked = links.map(id => eligible.find(entry => entry.exercise.id === id &&
+    graphFor(entry.exercise).difficulty <= graph.difficulty)).find(Boolean);
+  const easier = linked ?? eligible.find(entry => graphFor(entry.exercise).difficulty === graph.difficulty - 1);
+  if (!easier) return ranked;
+  const selected = { ...easier, factors: ["regression after repeated excessive effort", ...easier.factors] };
+  return [selected, ...ranked.filter(entry => entry.exercise.id !== selected.exercise.id)];
 }
 
 export function explainExerciseSelection(
