@@ -118,3 +118,24 @@ describe("recovery and overload safeguards", () => {
     expect(prescribeExerciseLegacy({ ...input, state: painful }).prescription.targetRPE).toBeLessThanOrEqual(6);
   });
 });
+
+it("keeps aerobic deload effort low even when the check-in is green", () => {
+  const conditioning = Object.values(EXERCISES).find(e => e.category === "conditioning" && e.movementPattern === "locomotion")!;
+  for (const report of [green, amber, red]) {
+    const p = prescribeExerciseLegacy({ exercise: conditioning, athlete, state, mission: capacity,
+      readiness: { ...report, deloadRequired: true } }).prescription;
+    expect(p.targetRPE).toBeLessThanOrEqual(4);
+    expect(p.sets).toBeUndefined();
+  }
+  const { session } = buildSession({ athlete, state, mission: capacity,
+    readinessOverride: { ...green, deloadRequired: true }, evaluatedAt: date });
+  const main = session.exercises.filter(e => !e.preparation && e.exercise.category === "conditioning");
+  expect(main.length).toBeGreaterThan(0);
+  expect(main.every(e => (e.prescription.targetRPE ?? 10) <= 4)).toBe(true);
+});
+it("gives timed universal preparation an explicit easy-effort prescription", () => {
+  const { session } = buildSession({ athlete, state, mission: strength, readinessOverride: green, evaluatedAt: date });
+  const timedPrep = session.exercises.filter(e => e.id.includes("-prep-") && e.prescription.duration);
+  expect(timedPrep.length).toBeGreaterThan(0);
+  expect(timedPrep.every(e => e.prescription.targetRPE === 3)).toBe(true);
+});
