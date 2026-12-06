@@ -277,10 +277,10 @@ export function updateExercisePreferences(
           weight: 0.6,
         })
       );
-    } else if (outcome.failedPrescription) {
+    } else if (outcome.failedPrescription || !outcome.completed) {
       existing.failureCount += 1;
       existing.completionCount += 1;
-      if (!painBlocksPreference) {
+      if (!painBlocksPreference && !outcome.formBreakdown) {
         existing.preferenceScore = clamp(existing.preferenceScore - SLOW_DELTA * 0.8, MIN_SCORE, MAX_SCORE);
       }
       events.push(
@@ -289,7 +289,7 @@ export function updateExercisePreferences(
           sessionId: result.id,
           occurredAt: result.completedAt,
           exerciseId: exercise.id,
-          message: `${exercise.name} underperformed prescription.`,
+          message: outcome.formBreakdown ? `${exercise.name}: form breakdown reported, prioritise movement quality.` : `${exercise.name} underperformed prescription.`,
           weight: 0.7,
         })
       );
@@ -496,10 +496,10 @@ export function updateMovementProfile(
     existing.exposureCount += 1;
     existing.evidenceCount += 1;
 
-    if (outcome.skipped || outcome.failedPrescription) {
+    if (outcome.skipped || outcome.failedPrescription || !outcome.completed) {
       existing.struggleCount += 1;
       existing.qualityTrend = clamp(existing.qualityTrend - 1, -10, 10);
-      if (existing.evidenceCount >= MIN_EVIDENCE) {
+      if (existing.evidenceCount >= MIN_EVIDENCE && !outcome.formBreakdown) {
         existing.preferenceScore = clamp(existing.preferenceScore - SLOW_DELTA * 0.6, MIN_SCORE, MAX_SCORE);
       }
       events.push(
@@ -684,6 +684,7 @@ export function updateAdaptationProfile(
   let negativeResponses = 0;
 
   for (const outcome of outcomes) {
+    if (outcome.skipped) continue;
     const stimuli = inferStimuli(
       outcome,
       result.session.duration,
@@ -694,13 +695,13 @@ export function updateAdaptationProfile(
       const current = adaptation.stimulusResponse[stimulus] ?? 50;
       let delta = 0;
 
-      if (outcome.exceededPrescription) {
+      if (outcome.exceededPrescription && !outcome.formBreakdown && !result.session.isDeloadSession && !result.session.isRecoverySession) {
         delta = SLOW_DELTA;
         positiveResponses += 1;
       } else if (outcome.failedPrescription || outcome.skipped) {
         delta = -SLOW_DELTA;
         negativeResponses += 1;
-      } else if (outcome.completed) {
+      } else if (outcome.completed && !result.session.isDeloadSession && !result.session.isRecoverySession) {
         delta = SLOW_DELTA * 0.3;
         positiveResponses += 1;
       }
