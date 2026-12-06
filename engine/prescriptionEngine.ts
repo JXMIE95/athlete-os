@@ -657,12 +657,13 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
       input.exercise.id === "movement-prep" ? "5 min" : "3 min";
     prescription.sets = undefined;
     prescription.reps = undefined;
+    prescription.targetRPE = 3;
     prescription.estimatedMinutes =
       input.exercise.id === "movement-prep" ? 5 : 3;
   } else if (graphMeta.category === "warmup" || graphMeta.isMobilitySlot) {
     prescription.duration = undefined;
     prescription.rest = prescription.rest ?? "30 sec";
-    prescription.targetRPE = prescription.targetRPE ?? 3;
+    prescription.targetRPE = 3;
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
 
