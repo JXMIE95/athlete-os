@@ -1,3 +1,5 @@
+import type { MovementQualityDimension } from "./movement";
+
 export type SetQuality = "great" | "good" | "hard" | "missed";
 
 export type SetLog = {
@@ -9,6 +11,8 @@ export type SetLog = {
   actualWeight?: number;
   actualRPE?: number;
   formBreakdown?: boolean;
+  /** Optional observed issues, not inferred numerical assessment scores. */
+  movementIssues?: MovementQualityDimension[];
   quality: SetQuality;
   completedAt: string;
 };
