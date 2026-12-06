@@ -23,7 +23,7 @@ describe("exercise library integrity", () => {
     expect(invalid).toEqual([]);
   });
 
-  it("reports unresolved and cross-pattern graph links for individual coaching review", () => {
+  it("rejects broken or self-referencing graph links and reports cross-pattern links for review", () => {
     const missing: string[] = [];
     const crossPattern: string[] = [];
     const selfLinks: string[] = [];
@@ -41,6 +41,7 @@ describe("exercise library integrity", () => {
     // Cross-pattern links may deliberately represent a safe different movement.
     // Report for review rather than rewriting coaching metadata automatically.
     console.info("LIBRARY_AUDIT", JSON.stringify({ exercises: EXERCISE_LIST.length, missing, crossPattern, selfLinks }));
-    expect(EXERCISE_LIST.length).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
+    expect(selfLinks).toEqual([]);
   });
 });
