@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAthleteOrDefault } from "../../lib/athleteStore";
 import { useAuth, useAthlete, useAthleteProgress } from "../../lib/clientState";
-import { getBlueprintForMission } from "../../data/sessionBlueprints";
+import { planSessionSwap, canReplaceSessionExercise } from "../../engine/sessionSwapPlan";
 import {
   findDislikeSwapOptions,
   findProgressionSwapOptions,
@@ -116,11 +116,10 @@ export default function SessionPage() {
     const checkIn = workout?.state ?? loadCheckIn();
     if (!workout || !checkIn) return null;
 
-    const blueprint = getBlueprintForMission(workout.decision.chosenObjective.id);
-
     return {
       currentExercise: currentExercise.exercise,
-      missionIntent: blueprint.mission,
+      missionIntent: currentExercise.exercise.intents.includes("restore_recovery") && session.isRecoverySession ? "restore_recovery" as const : currentExercise.exercise.intents[0] ?? "restore_recovery" as const,
+      foundationWeekActive: Boolean(currentExercise.foundationSlot),
       state: checkIn,
       readiness: workout.decision.readiness,
       athlete: athlete ?? getAthleteOrDefault(),
@@ -133,7 +132,7 @@ export default function SessionPage() {
 
   const openSwapModal = useCallback(
     (kind: ExerciseSwapKind) => {
-      if (savingRef.current || !currentExercise || completedSets.length > 0) return;
+      if (savingRef.current || !session || !canReplaceSessionExercise(session, currentIndex, setLogs)) return;
       const input = buildSwapSearchInput();
       if (!input) return;
 
@@ -147,12 +146,12 @@ export default function SessionPage() {
       setSwapOptions(options);
       setSwapKind(kind);
     },
-    [buildSwapSearchInput, currentExercise, completedSets.length]
+    [buildSwapSearchInput, session, currentIndex, setLogs]
   );
 
   const handleSelectSwap = useCallback(
     (alternative: Exercise) => {
-      if (!session || !currentExercise || !swapKind || savingRef.current || (setLogs[currentExercise.id]?.length ?? 0) > 0) return;
+      if (!session || !currentExercise || !swapKind || savingRef.current || !canReplaceSessionExercise(session, currentIndex, setLogs)) return;
 
       const workout = loadWorkout();
       const checkIn = workout?.state ?? loadCheckIn();
@@ -166,6 +165,7 @@ export default function SessionPage() {
           state: checkIn,
           readiness,
           mission: workout.decision.chosenObjective,
+          performance: progress.exercisePerformance[alternative.id],
         })
       );
 
@@ -180,8 +180,14 @@ export default function SessionPage() {
       replacement.preparation = currentExercise.preparation;
       replacement.foundationSlot = currentExercise.foundationSlot;
 
-      const nextExercises = [...session.exercises];
-      nextExercises[currentIndex] = replacement;
+      const plan = planSessionSwap({ session, index: currentIndex, replacement, logs: setLogs,
+        athlete: athlete ?? getAthleteOrDefault(), readiness, availableMinutes: checkIn.availableMinutes });
+      if ("error" in plan) {
+        setSaveError(plan.error);
+        setSwapKind(null);
+        setSwapOptions([]);
+        return;
+      }
 
       const swapRecord = {
         fromExerciseId: currentExercise.exercise.id,
@@ -193,8 +199,7 @@ export default function SessionPage() {
       };
 
       const nextSession = {
-        ...session,
-        exercises: nextExercises,
+        ...plan.session,
         exerciseSwaps: [...(session.exerciseSwaps ?? []), swapRecord],
       };
       setSession(nextSession);
@@ -203,7 +208,9 @@ export default function SessionPage() {
       const nextLogs = { ...setLogs };
       delete nextLogs[currentExercise.id];
       persistSetLogs(nextLogs);
+      setCurrentIndex(plan.nextIndex);
       setCurrentSetIndex(0);
+      setSaveError(null);
       setSwapKind(null);
       setSwapOptions([]);
     },
@@ -213,6 +220,7 @@ export default function SessionPage() {
       currentIndex,
       swapKind,
       athlete,
+      progress.exercisePerformance,
       setLogs,
       persistSetLogs,
     ]
@@ -458,7 +466,7 @@ export default function SessionPage() {
         <fieldset disabled={saving} className="mt-6 pb-4 min-w-0">
           <NavigationButtons
             canGoPrevious={canGoPrevious}
-            canSwap={completedSets.length === 0}
+            canSwap={canReplaceSessionExercise(session, currentIndex, setLogs)}
             showOverview={showOverview || showIntro}
             onPrevious={handlePrevious}
             onRegress={() => openSwapModal("regression")}
@@ -473,7 +481,7 @@ export default function SessionPage() {
               setShowOverview((value) => !value);
             }}
           />
-          {!showIntro && !showOverview && completedSets.length > 0 && <p className="mt-2 text-xs text-neutral-500">Exercise swaps are available before logging a set.</p>}
+          {!showIntro && !showOverview && !canReplaceSessionExercise(session, currentIndex, setLogs) && <p className="mt-2 text-xs text-neutral-500">Exercise swaps are available before logging working or ramp sets.</p>}
         </fieldset>
       </div>
 
