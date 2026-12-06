@@ -139,3 +139,11 @@ it("gives timed universal preparation an explicit easy-effort prescription", () 
   expect(timedPrep.length).toBeGreaterThan(0);
   expect(timedPrep.every(e => e.prescription.targetRPE === 3)).toBe(true);
 });
+
+it("explains limiting factors when remaining missions are too demanding for recovery", () => {
+  const decision = buildDecision({ athlete, state, objectives: [strength],
+    readinessOverride: { ...amber, deloadRequired: true, limitingFactors: ["Accumulated training fatigue"] }, evaluatedAt: date });
+  expect(decision.chosenObjective.id).toBe("recovery-movement");
+  expect(decision.reasons.some(reason => reason.includes("Remaining training objectives are too demanding"))).toBe(true);
+  expect(decision.reasons.some(reason => reason.includes("Accumulated training fatigue"))).toBe(true);
+});
