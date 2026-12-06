@@ -320,3 +320,24 @@ describe("consistent coaching recommendations", () => {
     }
   });
 });
+
+it("only reports debt repayment when an actual objective debt was resolved", () => {
+  const workout = session([entry("work")]);
+  const logs = { work: [log(1)] };
+  const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+  const result = { id: "debt-feedback", completedAt: date, session: workout, objectiveId: "lower-force",
+    objectiveName: "Lower force", readinessStatus: "green" as const, setLogs: logs, summary: summarizeSession(workout, logs) };
+  for (const options of [undefined, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }]) {
+    const noDebt = processSessionCompletion(progress, result, options);
+    expect(noDebt.messages.some(m => m.includes("debt for this objective was cleared"))).toBe(false);
+    const existing = processSessionCompletion({ ...progress, trainingDebt: [
+      { id: "existing", objectiveId: "lower-force", amount: 20, priority: 50, createdWeek: 1, reason: "reduced_volume", resolved: false },
+    ] }, result, options);
+    expect(existing.progress.trainingDebt[0].resolved).toBe(true);
+    expect(existing.messages.some(m => m.includes("debt for this objective was cleared"))).toBe(true);
+    const recovery = processSessionCompletion(progress, { ...result, objectiveId: "recovery-movement",
+      session: { ...workout, isRecoverySession: true } }, options);
+    expect(recovery.messages.some(m => /training debt|load may increase/i.test(m))).toBe(false);
+    expect(recovery.progress.trainingDebt).toEqual([]);
+  }
+});
