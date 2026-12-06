@@ -3,8 +3,9 @@ import type { Equipment, Exercise, JointStress } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
 import type { AthleteState } from "../types/state";
 import { painContraindications } from "./painAdaptation";
-import { deriveExerciseSelectionLimits } from "./exerciseSelector";
-import { calculateReadiness } from "./readiness";
+import { deriveExerciseSelectionLimits, listedExerciseLookup } from "./exerciseLimits";
+import { resolveExercise } from "./exerciseGraph";
+import { calculateReadiness, type ReadinessReport } from "./readiness";
 import { EXERCISES } from "../data/exerciseLibrary";
 import { findExercises, type ExerciseSearchCriteria } from "./exerciseSearch";
 
@@ -15,6 +16,7 @@ type FindAlternativeInput = {
   athlete: Athlete;
   availableEquipment: Equipment[];
   excludeIds?: string[];
+  readiness?: ReadinessReport;
 };
 
 function stressValue(stress?: JointStress): number {
@@ -73,15 +75,6 @@ function deriveStricterJointStress(
   return maxJointStress;
 }
 
-function alternativeAllowed(exercise: Exercise, state: AthleteState): boolean {
-  const pattern = exercise.movementPattern;
-  if (calculateReadiness(state).status === "red" &&
-      (exercise.category === "power" || pattern === "jump" || pattern === "sprint")) return false;
-  if ((pattern === "jump" || pattern === "sprint") &&
-      (painSeverity(state, "knee") >= 4 || painSeverity(state, "ankle") >= 4)) return false;
-  return !(pattern === "throw" && painSeverity(state, "shoulder") >= 4);
-}
-
 export function getAlternativeEquipmentOptions(exercise: Exercise): Equipment[] {
   const options = new Set<Equipment>(["bodyweight"]);
 
@@ -108,18 +101,19 @@ export function findAlternativeOptions({
   athlete,
   availableEquipment,
   excludeIds = [],
+  readiness = calculateReadiness(state),
 }: FindAlternativeInput): Exercise[] {
   const exclude = new Set([currentExercise.id, ...excludeIds]);
+  const lookup = listedExerciseLookup({ ...athlete, equipmentAccess: availableEquipment }, state, readiness);
+  const current = resolveExercise(currentExercise).graph;
 
   const criteria: ExerciseSearchCriteria = {
     intent: missionIntent,
     movementPattern: currentExercise.movementPattern,
     category: currentExercise.category,
     availableEquipment,
-    maxJointStress: hasActivePain(state)
-      ? deriveStricterJointStress(state, currentExercise)
-      : undefined,
-    maxDifficulty: deriveExerciseSelectionLimits(athlete, state).maxDifficulty,
+    maxJointStress: deriveStricterJointStress(state, currentExercise),
+    maxDifficulty: Math.min(current.difficulty, deriveExerciseSelectionLimits(athlete, state, { readinessOverride: readiness }).maxDifficulty ?? 5),
     excludeContraindications: [...painContraindications(state), ...athlete.injuries
       .filter((injury) => injury.severity >= 6)
       .map((injury) =>
@@ -127,8 +121,9 @@ export function findAlternativeOptions({
       )] as ExerciseSearchCriteria["excludeContraindications"],
   };
 
-  const candidates = findExercises(criteria).filter((exercise) => !exclude.has(exercise.id) && alternativeAllowed(exercise, state));
-  const regression = hasActivePain(state) || calculateReadiness(state).status !== "green";
+  const candidates = findExercises(criteria).filter(exercise => !exclude.has(exercise.id) && Boolean(lookup(exercise.id)) &&
+    exercise.intents.some(intent => currentExercise.intents.includes(intent)));
+  const regression = hasActivePain(state) || readiness.status !== "green" || readiness.deloadRequired || state.deloadRequested;
   if (!regression) return candidates;
   // RULE: RG-006, RG-007 — prefer safe documented regressions, then easier variants.
   const rank = (exercise: Exercise) => {
