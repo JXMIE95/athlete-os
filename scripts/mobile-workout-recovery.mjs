@@ -69,25 +69,32 @@ const setUser=async id=>{
 };
 try {
  const until=async(expression,label)=>{for(let i=0;i<180;i++){try{const result=await ev(expression);if(result)return result;}catch{}await wait(250);}throw Error(label+' '+(await ev('document.body?.innerText'))?.slice(0,2500));};
- const click=label=>until(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.innerText.trim()===${JSON.stringify(label)}&&!x.disabled); if(!b)return false;b.click();return true})()`,label);
- const has=s=>until(`document.body?.innerText.includes(${JSON.stringify(s)})`,s);
+ const click=label=>page.getByRole('button',{name:label,exact:true}).click({timeout:30000});
+ const has=s=>until(`document.body?.textContent.toLowerCase().includes(${JSON.stringify(s.toLowerCase())})`,s);
  const logCount=()=>ev(`Object.values(JSON.parse(sessionStorage.getItem('athlete-set-logs')??'{}')).flat().length`);
  const counts=async()=> (await db.query('select user_id,count(*)::int as total from session_results group by user_id')).rows;
  await setUser(ids[0]); await page.goto(url); await has('Test Athlete A');
- await click('Start session');await click('Continue');await click('Start session');
- await has('Begin'); if(await ev(`[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Begin')`))await click('Begin');
- const logNext=()=>until(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/^Log (set \\d+|block)$/.test(x.innerText.trim())&&!x.disabled);if(!b)return false;b.click();return true})()`,'log next');
+ await click('Continue');await click('Start session');
+ await click('Begin');
+ const workingButton=page.getByRole('button',{name:/^Log (set [0-9]+|block)$/});
+ const finishButton=page.getByRole('button',{name:'Finish session',exact:true});
+ const stepPosition=()=>ev(`[document.querySelector('main h1')?.textContent,document.querySelector('main h1')?.nextElementSibling?.textContent].join('|')`);
+ const logNext=async()=>{
+  const previous=await stepPosition();
+  await workingButton.click({timeout:30000});
+  await until(`[document.querySelector('main h1')?.textContent,document.querySelector('main h1')?.nextElementSibling?.textContent].join('|') !== ${JSON.stringify(previous)} && !!document.querySelector('main h1')`,'next exercise or set');
+ };
  await logNext();await logNext();assert.equal(await logCount(),2);
- const position=()=>ev(`document.querySelector('main')?.innerText.split('Log set')[0].slice(-250)`);
- const before=await position();await page.reload();await has('Log set');assert.equal(await logCount(),2);assert.equal(await position(),before);console.log('PASS refresh resumes the same next unlogged set');
- for(let i=0;i<90;i++){if(await ev(`[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Finish session')`))break;await logNext();}
+ const before=await stepPosition();await page.reload();await workingButton.waitFor();
+ assert.equal(await logCount(),2);assert.equal(await stepPosition(),before);console.log('PASS refresh resumes the same next unlogged set');
+ for(let i=0;i<90&&!await finishButton.isVisible();i++)await logNext();
  const offline=async value=>context.setOffline(value);
  await offline(true);await click('Finish session');await has('Please retry');assert.deepEqual(await counts(),[]);
  const savedLogs=await logCount();const firstId=await ev(`sessionStorage.getItem('athlete-result-id')`);assert.ok(firstId);assert.ok(savedLogs>2);
  await offline(false);await click('Finish session');await has('Please retry');assert.equal(await logCount(),savedLogs);assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);
  assert.equal(await ev(`sessionStorage.getItem('athlete-result-id')`),firstId);console.log('PASS offline save and lost response preserve logs and the result ID');
  await page.reload();await click('Finish session');await has('Session Complete');assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);assert.equal(await logCount(),0);console.log('PASS retry after committed but lost response creates exactly one result');
- await page.goto(url);await has('Test Athlete A');await click('Start session');await has('Begin');if(await ev(`[...document.querySelectorAll('button')].some(b=>b.innerText.trim()==='Begin')`))await click('Begin');await logNext();
+ await page.goto(url);await has('Test Athlete A');await click('Start session');await click('Begin');await logNext();
  await setUser(ids[1]);await page.goto(url+'session');await has('Test Athlete B');assert.equal(await logCount(),0);assert.equal(await ev(`sessionStorage.getItem('athlete-session')`),null);
  assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[1]}')).sessionHistory.length`),0);assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[0]}')).sessionHistory.length`),1);
  console.log('PASS second account sees neither the first account draft nor its session history');
