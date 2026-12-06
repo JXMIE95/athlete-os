@@ -141,8 +141,15 @@ export function SetCard({
         )}
       </div>
 
+      {completedSets.some(log => log.movementIssues?.includes("pain_free")) && (
+        <div role="alert" className="rounded-xl border border-amber-500/40 p-3 text-sm text-amber-300">
+          Pain was reported on an earlier set. Do not continue through sharp, worsening or persistent pain. Mark remaining sets missed if you need to stop this exercise.
+        </div>
+      )}
+
       <SetLogForm key={`${sessionExercise.id}-${setNumber}`}
         setNumber={setNumber}
+        initialLog={completedSets.find(log => log.setNumber === setNumber)}
         prescription={prescription}
         isFinal={isFinal}
         onLog={onLogSet}
