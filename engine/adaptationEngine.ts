@@ -489,7 +489,7 @@ function applyDimensionExposure(
     }
   }
 
-  if (completionRate >= 0.75) {
+  if (completionRate >= 0.75 && outcomes.some(o => !o.preparation && o.completed && !o.failedPrescription) && !outcomes.some(o => o.formBreakdown)) {
     bumpDimension(state, "joint_capacity", 1, true);
   }
 
@@ -647,7 +647,7 @@ export function calculateAdaptation(
   if (skippedMobility) {
     bumpDimension(updated, "mobility", -5, false);
     bumpDimension(updated, "training_debt", -8, false);
-  } else if (summary.completionRate >= 0.7) {
+  } else if (workSummary.completionRate >= 0.7 && !exerciseOutcomes.some(o => !o.preparation && o.formBreakdown)) {
     bumpDimension(updated, "training_debt", 4, true);
   }
 
