@@ -1,6 +1,6 @@
 import type { Athlete } from "../types/athlete";
 import type { TrainingIntent } from "../types/intent";
-import { isPreparationExercise } from "../lib/sessionSets";
+import { isPreparationExercise, prescribedRestMinutes, estimatePrescriptionMinutes } from "../lib/sessionSets";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { AthleteState } from "../types/state";
 import type { SessionComponent } from "../types/sessionBlueprint";
@@ -15,7 +15,7 @@ import type { Contraindication } from "../types/exercise";
 
 export function estimateSessionMinutes(exercises: SessionExercise[]): number {
   return exercises.reduce(
-    (sum, entry) => sum + (entry.prescription.estimatedMinutes ?? 5),
+    (sum, entry) => sum + (entry.prescription.estimatedMinutes ?? estimatePrescriptionMinutes(entry.prescription)),
     0
   );
 }
@@ -212,10 +212,8 @@ export function fitSessionToTimeBudget(input: SessionExercise[], availableMinute
     while (total() > limit && p.sets !== undefined && p.sets > floor) {
       const old = p.sets;
       p.sets--;
-      const rest = p.rest ?? "";
-      const restValue = Number(rest.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
-      const restMinutes = /min/i.test(rest) ? restValue : /s/i.test(rest) ? restValue / 60 : 0;
-      const priorEstimate = p.estimatedMinutes ?? 5;
+      const restMinutes = prescribedRestMinutes(p.rest, 0);
+      const priorEstimate = p.estimatedMinutes ?? estimatePrescriptionMinutes({ ...p, sets: old });
       const setMinutes = Math.max(0.5, (priorEstimate - Math.max(0, old - 1) * restMinutes) / old);
       p.estimatedMinutes = Math.max(1, Math.min(priorEstimate, Math.ceil(p.sets * setMinutes + Math.max(0, p.sets - 1) * restMinutes)));
       p.notes = `${p.notes ?? ""} Volume reduced to fit available time.`.trim();
