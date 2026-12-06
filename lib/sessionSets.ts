@@ -5,7 +5,8 @@ import type { Prescription } from "../types/prescription";
 
 export function getSetCount(prescription: Prescription): number {
   if (prescription.duration && !prescription.sets) return 1;
-  return Math.max(1, prescription.sets ?? 1);
+  const sets = prescription.sets;
+  return sets !== undefined && Number.isFinite(sets) && sets >= 1 ? Math.floor(sets) : 1;
 }
 
 export function isDurationBlock(prescription: Prescription): boolean {
@@ -68,4 +69,45 @@ export function observedMovementIssues(logs: SetLog[]): MovementQualityDimension
 
 export function hasMovementBreakdown(logs: SetLog[]): boolean {
   return logs.some(log => log.formBreakdown === true) || observedMovementIssues(logs).length > 0;
+}
+
+/** Use the upper end of a rest range; a time budget must not assume short rests. */
+export function prescribedRestMinutes(rest?: string, fallback = 1.5): number {
+  if (!rest?.trim()) return fallback;
+  const match = rest.match(/^(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*(min(?:utes?)?|s(?:ec(?:onds?)?)?)$/i);
+  if (!match) return fallback;
+  const value = Math.max(Number(match[1]), Number(match[2] ?? match[1]));
+  return /^min/i.test(match[3]) ? value : value / 60;
+}
+
+/** Recognise the engine's timed prescriptions, including intervals and per-side holds. */
+export function prescribedDurationMinutes(duration?: string): number | undefined {
+  if (!duration?.trim()) return undefined;
+  const interval = duration.match(/(\d+)\s*[×x]\s*(\d+(?:\.\d+)?)\s*(min|sec|s)\b(?:\s+on\s*\/\s*(\d+(?:\.\d+)?)\s*(min|sec|s)\s+off)?/i);
+  if (interval) {
+    const work = Number(interval[2]) * (interval[3].toLowerCase() === "min" ? 1 : 1/60);
+    const rest = Number(interval[4] ?? 0) * (interval[5]?.toLowerCase() === "min" ? 1 : 1/60);
+    return Number(interval[1]) * (work + rest);
+  }
+  const match = duration.match(/^(\d+(?:\.\d+)?)(?:\s*[-–]\s*(\d+(?:\.\d+)?))?\s*(min(?:utes?)?|s(?:ec(?:onds?)?)?)\b/i);
+  if (!match) return undefined;
+  const value = Math.max(Number(match[1]), Number(match[2] ?? match[1]));
+  return value * (/^min/i.test(match[3]) ? 1 : 1/60) * (/per side|\/side|each side/i.test(duration) ? 2 : 1);
+}
+
+/** Estimated block duration, not measured workout time. Account for timed
+ * repetitions and between-set rests without silently shortening either. */
+export function estimatePrescriptionMinutes(prescription: Prescription): number {
+  const sets = getSetCount(prescription);
+  const duration = prescribedDurationMinutes(prescription.duration);
+  if (prescription.duration && !prescription.sets) return Math.max(1, Math.ceil(duration ?? 5));
+  const timedReps = /^\d+(?:\.\d+)?\s*(?:sec|s|min)$/i.test(prescription.reps ?? "")
+    ? prescribedDurationMinutes(prescription.reps) : undefined;
+  const reps = prescription.reps?.match(/^(\d+)(?:\s*[-–]\s*(\d+))?(?:\s*(?:\/side|each side|per side))?$/i);
+  const tempo = prescription.tempo?.match(/^[0-9Xx]{4}$/);
+  const secondsPerRep = tempo ? [...tempo[0]].reduce((sum, digit) => sum + (/x/i.test(digit) ? 1 : Number(digit)), 0) : 0;
+  const repMinutes = reps && secondsPerRep > 0 ? Math.max(Number(reps[1]), Number(reps[2] ?? reps[1])) *
+    (/side/i.test(prescription.reps ?? "") ? 2 : 1) * secondsPerRep / 60 : 0;
+  const work = duration ?? timedReps ?? Math.max(1, repMinutes);
+  return Math.max(1, Math.ceil(sets * work + Math.max(0, sets - 1) * prescribedRestMinutes(prescription.rest)));
 }
