@@ -138,6 +138,7 @@ export function analyzeExerciseOutcomes(
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
       .map(log => [log.setNumber, log])).values()];
     const completedLogs = logs.filter((l) => l.quality !== "missed");
+    const formBreakdown = logs.some(log => log.formBreakdown === true);
     const setsCompleted = completedLogs.length;
     const skipped = setsCompleted === 0;
     const completed = setsCompleted > 0 && setsCompleted >= expected * 0.6;
@@ -152,12 +153,12 @@ export function analyzeExerciseOutcomes(
 
     const targetRPE = sessionExercise.prescription.targetRPE;
     const exceededPrescription =
-      completed &&
+      setsCompleted === expected && !formBreakdown &&
       averageRPE !== undefined &&
       targetRPE !== undefined &&
       averageRPE <= targetRPE - 1.5;
     const failedPrescription =
-      skipped ||
+      formBreakdown || skipped ||
       setsCompleted < expected * 0.4 ||
       (averageRPE !== undefined && targetRPE !== undefined && averageRPE >= targetRPE + 1.5);
 
@@ -167,6 +168,7 @@ export function analyzeExerciseOutcomes(
       pattern: canonicalPattern(sessionExercise.exercise.movementPattern),
       category: sessionExercise.exercise.category,
       preparation: isPreparationExercise(sessionExercise),
+      formBreakdown,
       completed,
       skipped,
       setsCompleted,
@@ -224,7 +226,7 @@ export function calculateRecovery(input: RecoveryInput): number {
 export function calculateProgression(input: ProgressionInput): ProgressionFlag[] {
   const flags: ProgressionFlag[] = [];
 
-  const exceeded = input.exerciseOutcomes.filter((o) => !o.preparation && o.exceededPrescription);
+  const exceeded = input.exerciseOutcomes.filter((o) => !o.preparation && !o.formBreakdown && o.exceededPrescription);
   const strengthExceeded = exceeded.filter(o => o.category === "strength" || o.category === "accessory");
   if (strengthExceeded.length >= 2) {
     flags.push({
@@ -246,7 +248,7 @@ export function calculateProgression(input: ProgressionInput): ProgressionFlag[]
     }
   }
 
-  if (input.adaptation.consecutiveStrongSessions >= 2 && input.completionRate >= 0.8) {
+  if (!input.exerciseOutcomes.some(o => !o.preparation && o.formBreakdown) && input.adaptation.consecutiveStrongSessions >= 2 && input.completionRate >= 0.8) {
     flags.push({
       dimension: "blueprint_progress",
       message: "Consistent strong sessions — blueprint progression under review.",
@@ -259,7 +261,11 @@ export function calculateProgression(input: ProgressionInput): ProgressionFlag[]
 
 export function calculateRegression(input: RegressionInput): RegressionFlag[] {
   const flags: RegressionFlag[] = [];
-  const failed = input.exerciseOutcomes.filter((o) => o.failedPrescription);
+  const failed = input.exerciseOutcomes.filter(o => !o.preparation && !o.skipped && o.failedPrescription);
+  for (const outcome of input.exerciseOutcomes.filter(o => !o.preparation && o.formBreakdown)) {
+    flags.push({ dimension: "movement_quality", pattern: outcome.pattern, exerciseId: outcome.exerciseId,
+      message: "Form breakdown reported — repeat with control or choose a suitable regression.", severity: "moderate" });
+  }
 
   if (failed.length >= 2) {
     flags.push({
@@ -425,6 +431,11 @@ function applyDimensionExposure(
 
   for (const outcome of outcomes) {
     if (outcome.skipped) continue;
+    if (outcome.formBreakdown) {
+      state.movementScores[outcome.pattern] = clamp((state.movementScores[outcome.pattern] ?? 50) - 3, MIN_SCORE, MAX_SCORE);
+      bumpDimension(state, "movement_quality", -1, false);
+      continue;
+    }
 
     if (!outcome.preparation && ["strength", "accessory"].includes(outcome.category)) {
       bumpDimension(state, "strength", SLOW_DELTA, true);
@@ -577,7 +588,7 @@ export function calculateAdaptation(
     sessionsSinceExposure: 0,
   };
 
-  const allowProgression = !input.result.session.isDeloadSession && !input.result.session.isRecoverySession && readinessStatus === "green" && pain < 4;
+  const allowProgression = !input.result.session.isDeloadSession && !input.result.session.isRecoverySession && readinessStatus === "green" && pain < 4 && !exerciseOutcomes.some(o => !o.preparation && o.formBreakdown);
   const progressionFlags = allowProgression ? calculateProgression({
     exerciseOutcomes,
     adaptation: updated,
