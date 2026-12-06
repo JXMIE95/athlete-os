@@ -28,6 +28,7 @@ type SwapSearchInput = {
   learningProfile?: AthleteLearningProfile;
   readiness?: ReadinessReport;
   foundationWeekActive?: boolean;
+  preventProgression?: boolean;
 };
 
 function resolveListedExercises(
@@ -69,7 +70,7 @@ export function findProgressionSwapOptions(
   input: SwapSearchInput
 ): ExerciseSwapOption[] {
   const readiness = input.readiness ?? calculateReadiness(input.state);
-  if (input.lastWorkIncomplete || input.lastFormBreakdown || readiness.status !== "green" || readiness.deloadRequired || input.state.deloadRequested ||
+  if (input.preventProgression || input.lastWorkIncomplete || input.lastFormBreakdown || readiness.status !== "green" || readiness.deloadRequired || input.state.deloadRequested ||
       Object.values(input.state.pain).some(p => p.hasPain && p.severity > 0)) return [];
   const graph = resolveExercise(input.currentExercise).graph;
   const listed = resolveListedExercises(
