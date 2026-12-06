@@ -8,6 +8,7 @@ import type { Prescription } from "../types/prescription";
 import type { CompetitionTarget } from "../types/competition";
 import { DAY_LABELS, resolveCompetitionTarget } from "../types/competition";
 import { buildWeeklyObjectivesFromGoals, sortObjectivesByPriority } from "./objectivePlanner";
+import { recordMissedScheduledSessions, activeMissedSessions } from "./missedSessionEvents";
 import { completedFoundationSessions } from "./foundationWeekProgress";
 import { buildSession } from "./sessionBuilder";
 import { buildDecision, buildScheduledDecision } from "./decisionEngine";
@@ -304,6 +305,7 @@ function buildPlannedDay({
     evaluatedAt: decisionInput.evaluatedAt,
     objectives: progress.objectives,
     persistedDebt: progress.trainingDebt,
+    missedSessions: activeMissedSessions(progress, now),
     exercisePerformance: progress.exercisePerformance,
     sessionHistory: progress.sessionHistory,
     onboarding: progress.onboarding,
@@ -794,6 +796,7 @@ export function applyTrainingDayChange(
   options?: { state?: AthleteState; now?: Date }
 ): { athlete: Athlete; progress: AthleteProgress; reasons: string[] } {
   const sorted = [...new Set(newTrainingDays)].sort((a, b) => a - b);
+  progress = recordMissedScheduledSessions(progress, options?.now ?? new Date());
   const adjustment = adjustScheduleForTrainingDays({
     athlete,
     progress,
