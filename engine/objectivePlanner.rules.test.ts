@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { orderMissionsForWeek, orderMissionsForRemainingWeek } from "./weekMissionOrdering";
 import { DEFAULT_ATHLETE } from "../data/athlete";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { assignWeeklyObjectiveSlots, buildWeeklyObjectivesFromGoals, ensureWeeklyObjectives } from "./objectivePlanner";
@@ -44,4 +45,14 @@ describe("weekly objective allocation", () => {
     expect(next.progress.trainingDebt).toEqual(first.progress.trainingDebt);
     expect(pending(next.progress.objectives).length).toBeLessThanOrEqual(athlete.trainingDays.length);
   });
+});
+
+it("preserves weekly slot allocation when sequencing missions", () => {
+  const deferred = { ...objectives[0], status: "deferred" as const, priority: 100, urgency: 100 };
+  const allocated = { ...objectives[1], priority: 50, urgency: 50 };
+  const dropped = { ...objectives[2], status: "dropped" as const, priority: 100, urgency: 100 };
+  for (const order of [orderMissionsForWeek, orderMissionsForRemainingWeek]) {
+    expect(order([deferred, dropped, allocated], 1).map(o => o.id)).toEqual([allocated.id]);
+    expect(order([deferred, dropped, allocated], 3).map(o => o.id)).not.toContain(dropped.id);
+  }
 });
