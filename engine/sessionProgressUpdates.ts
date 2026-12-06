@@ -7,7 +7,7 @@ import type {
 } from "../types/sessionResult";
 import type { TrainingSession } from "../types/session";
 import type { SessionSetLogs } from "../types/setLog";
-import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues, setCompletionFraction, timedTargetMinutes, validReportedDuration, prescribedRestMinutes, estimatePrescriptionMinutes } from "../lib/sessionSets";
 
 export function summarizeSession(
   session: TrainingSession,
@@ -16,6 +16,7 @@ export function summarizeSession(
   let totalSets = 0;
   let completedSets = 0;
   let missedSets = 0;
+  let deliveredSetEquivalents = 0;
   const rpeValues: number[] = [];
 
   for (const sessionExercise of session.exercises) {
@@ -29,6 +30,7 @@ export function summarizeSession(
     missedSets += unlogged;
 
     for (const log of logs) {
+      deliveredSetEquivalents += setCompletionFraction(log, sessionExercise.prescription);
       if (log.quality === "missed") {
         missedSets += 1;
       } else {
@@ -45,7 +47,7 @@ export function summarizeSession(
     totalSets,
     completedSets,
     missedSets,
-    completionRate: totalSets > 0 ? completedSets / totalSets : 0,
+    completionRate: totalSets > 0 ? deliveredSetEquivalents / totalSets : 0,
     averageRPE:
       rpeValues.length > 0
         ? Math.round(
@@ -58,8 +60,8 @@ export function summarizeSession(
 
 /**
  * Estimate delivered session minutes from the completed portion of each block.
- * This is not measured elapsed time: the logger currently records set completion,
- * not active duration. Weight effort by estimated minutes, not by log count.
+ * Prefer athlete-reported timed work where present, otherwise estimate from
+ * prescription. Between-set rest remains estimated, not measured elapsed time.
  */
 export function summarizeDeliveredWork(session: TrainingSession, setLogs: SessionSetLogs): {
   estimatedCompletedMinutes: number; timeWeightedRPE: number | undefined;
@@ -69,7 +71,7 @@ export function summarizeDeliveredWork(session: TrainingSession, setLogs: Sessio
   for (const entry of session.exercises) {
     const expected = getSetCount(entry.prescription);
     const estimated = entry.prescription.estimatedMinutes;
-    const blockMinutes = estimated !== undefined && Number.isFinite(estimated) && estimated > 0 ? estimated : 5;
+    const blockMinutes = estimated !== undefined && Number.isFinite(estimated) && estimated > 0 ? estimated : estimatePrescriptionMinutes(entry.prescription);
     const logs = [...new Map((setLogs[entry.id] ?? [])
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
       .map(log => [log.setNumber, log])).values()].filter(log => log.quality !== "missed");
@@ -80,8 +82,11 @@ export function summarizeDeliveredWork(session: TrainingSession, setLogs: Sessio
       const effort = reported !== undefined && Number.isFinite(reported) && reported >= 0 && reported <= 10
         ? reported : target !== undefined && Number.isFinite(target) && target >= 0 && target <= 10
         ? target : isPreparationExercise(entry) ? 3 : 6;
-      minutes += perSet;
-      weightedEffort += perSet * effort;
+      const actualDuration = timedTargetMinutes(entry.prescription) !== undefined ? validReportedDuration(log) : undefined;
+      const deliveredMinutes = actualDuration === undefined ? perSet * setCompletionFraction(log, entry.prescription) :
+        actualDuration + Math.max(0, expected - 1) / expected * prescribedRestMinutes(entry.prescription.rest);
+      minutes += deliveredMinutes;
+      weightedEffort += deliveredMinutes * effort;
     }
   }
   return { estimatedCompletedMinutes: minutes, timeWeightedRPE: minutes > 0 ? weightedEffort / minutes : undefined };
@@ -118,7 +123,7 @@ export function updateExercisePerformanceFromSession(
     const logs = loggedSets.filter(log => log.quality !== "missed").sort((a,b) => a.setNumber - b.setNumber);
     const movementIssues = observedMovementIssues(loggedSets);
     const formBreakdown = hasMovementBreakdown(loggedSets);
-    const incomplete = logs.length < expected;
+    const incomplete = logs.reduce((sum, log) => sum + setCompletionFraction(log, sessionExercise.prescription), 0) < expected;
 
     if (logs.length === 0) {
       const id = sessionExercise.exercise.id;
