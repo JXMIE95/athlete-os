@@ -125,6 +125,7 @@ export function findDislikeSwapOptions(
   const matches = resolveListedExercises([...linkedIds, ...searched.map(exercise => exercise.id)], input);
 
   const ranked = matches
+    .filter(exercise => resolveExercise(exercise).graph.difficulty <= resolveExercise(input.currentExercise).graph.difficulty)
     .sort(
       (a, b) =>
         intentOverlapScore(b, input.currentExercise, input.missionIntent) -
