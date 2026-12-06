@@ -59,6 +59,7 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(4338,'127.0.0.1',r));
 const browser=await webkit.launch();
 const context=await browser.newContext(devices['iPhone 13']);
+await context.route(/^https?:\/\/(?!127\.0\.0\.1:433[78]\/)/,route=>route.abort());
 const page=await context.newPage();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const ev=expression=>page.evaluate(expression);
@@ -73,7 +74,7 @@ try {
  const has=s=>until(`document.body?.textContent.toLowerCase().includes(${JSON.stringify(s.toLowerCase())})`,s);
  const logCount=()=>ev(`Object.values(JSON.parse(sessionStorage.getItem('athlete-set-logs')??'{}')).flat().length`);
  const counts=async()=> (await db.query('select user_id,count(*)::int as total from session_results group by user_id')).rows;
- await setUser(ids[0]); await page.goto(url); await has('Test Athlete A');
+ await setUser(ids[0]); await page.goto(url,{waitUntil:'domcontentloaded'}); await has('Test Athlete A');
  await click('Continue');await click('Start session');
  await click('Begin');
  const workingButton=page.getByRole('button',{name:/^Log (set [0-9]+|block)$/});
@@ -85,7 +86,7 @@ try {
   await until(`[document.querySelector('main h1')?.textContent,document.querySelector('main h1')?.nextElementSibling?.textContent].join('|') !== ${JSON.stringify(previous)} && !!document.querySelector('main h1')`,'next exercise or set');
  };
  await logNext();await logNext();assert.equal(await logCount(),2);
- const before=await stepPosition();await page.reload();await workingButton.waitFor();
+ const before=await stepPosition();await page.reload({waitUntil:'domcontentloaded'});await workingButton.waitFor();
  assert.equal(await logCount(),2);assert.equal(await stepPosition(),before);console.log('PASS refresh resumes the same next unlogged set');
  for(let i=0;i<90&&!await finishButton.isVisible();i++)await logNext();
  const offline=async value=>context.setOffline(value);
@@ -93,9 +94,9 @@ try {
  const savedLogs=await logCount();const firstId=await ev(`sessionStorage.getItem('athlete-result-id')`);assert.ok(firstId);assert.ok(savedLogs>2);
  await offline(false);await click('Finish session');await has('Please retry');assert.equal(await logCount(),savedLogs);assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);
  assert.equal(await ev(`sessionStorage.getItem('athlete-result-id')`),firstId);console.log('PASS offline save and lost response preserve logs and the result ID');
- await page.reload();await click('Finish session');await has('Session Complete');assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);assert.equal(await logCount(),0);console.log('PASS retry after committed but lost response creates exactly one result');
- await page.goto(url);await has('Test Athlete A');await click('Start session');await click('Begin');await logNext();
- await setUser(ids[1]);await page.goto(url+'session');await has('Test Athlete B');assert.equal(await logCount(),0);assert.equal(await ev(`sessionStorage.getItem('athlete-session')`),null);
+ await page.reload({waitUntil:'domcontentloaded'});await click('Finish session');await has('Session Complete');assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);assert.equal(await logCount(),0);console.log('PASS retry after committed but lost response creates exactly one result');
+ await page.goto(url,{waitUntil:'domcontentloaded'});await has('Test Athlete A');await click('Start session');await click('Begin');await logNext();
+ await setUser(ids[1]);await page.goto(url+'session',{waitUntil:'domcontentloaded'});await has('Test Athlete B');assert.equal(await logCount(),0);assert.equal(await ev(`sessionStorage.getItem('athlete-session')`),null);
  assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[1]}')).sessionHistory.length`),0);assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[0]}')).sessionHistory.length`),1);
  console.log('PASS second account sees neither the first account draft nor its session history');
  const archive=await db.dumpDataDir('gzip');const restored=new PGlite({loadDataDir:archive});
