@@ -1,6 +1,7 @@
 import { recordMissedScheduledSessions } from "./missedSessionEvents";
 import { missionCompletionRate } from "./sessionProgressUpdates";
-import { sessionsCompletedThisWeek, startOfWeek } from "../lib/weekBounds";
+import { sessionsCompletedThisWeek, startOfWeek, sessionByTrainingDay } from "../lib/weekBounds";
+import { orderMissionsForRemainingWeek } from "./weekMissionOrdering";
 import { debtBoostForObjective } from "./trainingDebtEngine";
 import type { TrainingDebt } from "../types/trainingDebt";
 import type { Goal } from "../types/athlete";
@@ -976,6 +977,18 @@ export function ensureWeeklyObjectives(
   }
 
 
+
+  // Save the first actual plan of the week, not just plans edited manually.
+  // Never assign a historical day retroactively: that would fabricate misses.
+  if (!weekSchedule) {
+    const days = [...new Set(athlete.trainingDays)].filter(day => Number.isInteger(day) && day >= now.getDay() && day <= 6 &&
+      !sessionByTrainingDay(progress.sessionHistory, day, now)).sort((a,b) => a-b);
+    const slots = Math.min(days.length, Math.max(0, trainingDays - sessionsCompletedThisWeek(progress.sessionHistory, now).length));
+    const ordered = orderMissionsForRemainingWeek(objectives, slots, { competition });
+    weekSchedule = { weekStart: weekStartIso, updatedAt: now.toISOString(), coachNotes: [],
+      assignments: ordered.map((mission, index) => ({ dayOfWeek: days[index], objectiveId: mission.id })) };
+    changed = true;
+  }
 
   return {
 
