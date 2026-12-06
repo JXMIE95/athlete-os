@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Prescription } from "../../types/prescription";
 import type { SetLog, SetQuality } from "../../types/setLog";
 import type { MovementQualityDimension } from "../../types/movement";
-import { isDurationBlock, initialRepCount, MOVEMENT_ISSUE_LABELS } from "../../lib/sessionSets";
+import { isDurationBlock, initialRepCount, MOVEMENT_ISSUE_LABELS, timedTargetMinutes } from "../../lib/sessionSets";
 
 const qualityOptions: Array<{ value: SetQuality; label: string }> = [
   { value: "great", label: "Great" },
@@ -29,6 +29,8 @@ export function SetLogForm({
   onLog,
 }: SetLogFormProps) {
   const durationBlock = isDurationBlock(prescription);
+  const timedTarget = timedTargetMinutes(prescription);
+  const [actualDuration, setActualDuration] = useState(initialLog?.actualDurationSeconds !== undefined ? String(initialLog.actualDurationSeconds / 60) : "");
   const [formBreakdown, setFormBreakdown] = useState(initialLog?.formBreakdown ?? false);
   const [movementIssues, setMovementIssues] = useState<MovementQualityDimension[]>(initialLog?.movementIssues ?? []);
   const [quality, setQuality] = useState<SetQuality>(initialLog?.quality ?? "good");
@@ -42,7 +44,8 @@ export function SetLogForm({
 
   const validReps = actualReps.trim() === "" || (Number.isInteger(Number(actualReps)) && Number(actualReps) >= 0);
   const validWeight = actualWeight.trim() === "" || (Number.isFinite(Number(actualWeight)) && Number(actualWeight) >= 0);
-  const valid = quality === "missed" || (validReps && validWeight);
+  const validDuration = timedTarget === undefined || actualDuration.trim() === "" || (Number.isFinite(Number(actualDuration)) && Number(actualDuration) > 0 && Number(actualDuration) <= 1440);
+  const valid = quality === "missed" || (validReps && validWeight && validDuration);
 
   function handleSubmit() {
     if (!valid) return;
@@ -52,6 +55,7 @@ export function SetLogForm({
       targetWeight: prescription.targetWeight,
       targetRPE: prescription.targetRPE,
       actualReps: quality !== "missed" && actualReps.trim() ? Number(actualReps) : undefined,
+      actualDurationSeconds: quality !== "missed" && timedTarget !== undefined && actualDuration.trim() ? Math.round(Number(actualDuration) * 60) : undefined,
       actualWeight: quality !== "missed" && actualWeight.trim() ? Number(actualWeight) : undefined,
       actualRPE: quality !== "missed" && prescription.targetRPE !== undefined ? actualRPE : undefined,
       formBreakdown: formBreakdown || movementIssues.length > 0 || undefined,
@@ -113,6 +117,16 @@ export function SetLogForm({
             />
           </label>
         </div>
+      )}
+
+      {timedTarget !== undefined && quality !== "missed" && (
+        <label className="mt-4 block">
+          <span className="label">Actual time (minutes, optional)</span>
+          <input type="number" min="0.01" max="1440" step="any" value={actualDuration}
+            onChange={event => setActualDuration(event.target.value)} className="mt-1.5 w-full"
+            placeholder={String(timedTarget)} />
+          <p className="mt-1 text-xs text-neutral-400">Enter the time you actually completed, including both sides where prescribed. Leave blank to log the planned duration.</p>
+        </label>
       )}
 
       {!durationBlock && (
