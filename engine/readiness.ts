@@ -140,7 +140,15 @@ export function trainingRecoveryContext(
   const recent = sessions.filter(({ age }) => age <= 7 * dayMs);
   const adaptedAt = Date.parse(progress.adaptation?.lastAdaptedAt ?? "");
   const adaptedAge = now.getTime() - adaptedAt;
-  const daysSinceLatest = (Number.isFinite(adaptedAge) && adaptedAge >= 0 ? adaptedAge : sessions[0]?.age ?? 0) / dayMs;
+  // An explicit snapshot timestamp must be valid and no later than the
+  // evaluation. Only legacy undated snapshots may use session history.
+  const hasSnapshotDate = progress.adaptation?.lastAdaptedAt !== undefined;
+  const validSnapshot = !hasSnapshotDate || (Number.isFinite(adaptedAge) && adaptedAge >= 0);
+  const daysSinceLatest = (hasSnapshotDate && validSnapshot ? adaptedAge : sessions[0]?.age ?? 0) / dayMs;
+  const snapshotFatigue = progress.adaptation?.fatigue ?? 0;
+  const accumulatedFatigue = validSnapshot && Number.isFinite(snapshotFatigue)
+    ? Math.max(0, clamp(snapshotFatigue, 0, 100) - 4 * daysSinceLatest)
+    : 0;
   let consecutiveRedSessions = 0;
   for (const { entry } of sessions) {
     if (entry.readinessStatus !== "red") break;
@@ -151,7 +159,7 @@ export function trainingRecoveryContext(
     sessionsLast7Days: recent.length,
     lowerBodySessionsLast3: sessions.slice(0, 3).filter(({ entry }) => entry.objectiveId === "lower-force").length,
     fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
-    accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * daysSinceLatest),
+    accumulatedFatigue,
   });
   return {
     evaluatedAt: now.toISOString(),
