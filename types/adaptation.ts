@@ -103,6 +103,7 @@ export type SessionExerciseOutcome = {
   pattern: MovementPattern;
   category: string;
   preparation?: boolean;
+  formBreakdown?: boolean;
   completed: boolean;
   skipped: boolean;
   setsCompleted: number;
