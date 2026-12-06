@@ -252,6 +252,7 @@ export function buildSession({
   const baseMovementPriorities = getRankedRequirementsForAthlete(athlete, state, {
     missionIntent: sessionBlueprint.mission,
     blueprintId: blueprintAssignment.blueprintId,
+    readiness: readiness.status,
   });
 
   const debtSnapshot = calculateTrainingDebt({
