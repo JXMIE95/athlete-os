@@ -849,6 +849,26 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 7);
   }
 
+  // RULE: PR-007 — when another prescription variable changes, hold load.
+  // A safer prescription can change multiple variables; never restore an old
+  // unsafe volume or rest interval just to enable a weight increase.
+  const previousPrescription = input.performance?.lastPrescription;
+  if (previousWeight !== undefined && prescription.targetWeight !== undefined &&
+      prescription.targetWeight > previousWeight) {
+    const changedVariable = previousPrescription && (["sets", "reps", "tempo", "duration", "rest"] as const)
+      .find(key => previousPrescription[key] !== prescription[key]);
+    if (changedVariable) {
+      prescription.targetWeight = previousWeight;
+      const priorReason = prescription.loadReason;
+      prescription.loadReason = `Load held — ${changedVariable} changed; progress one variable at a time.`;
+      prescription.progressionNotes = `${profile.progressionNote} ${prescription.loadReason}`;
+      prescription.notes = `${priorReason ? (prescription.notes ?? "").replace(priorReason, "").trim() : prescription.notes ?? ""} ${prescription.loadReason}`.trim();
+    } else if (previousPrescription?.targetRPE !== undefined && prescription.targetRPE !== undefined) {
+      // Do not increase both the load and the intended effort target.
+      prescription.targetRPE = Math.min(prescription.targetRPE, previousPrescription.targetRPE);
+    }
+  }
+
   // Recalculate after final volume, duration and rest mutations.
   prescription.estimatedMinutes = estimateMinutes(prescription);
 
