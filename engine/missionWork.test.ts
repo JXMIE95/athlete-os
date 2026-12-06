@@ -213,3 +213,43 @@ describe("form quality across the coaching loop", () => {
     expect(outcome.exceededPrescription).toBe(false);
   });
 });
+
+describe("actual timed work and primary mission evidence", () => {
+  it("does not treat five minutes of a twenty-minute aerobic block as a completed mission", () => {
+    const conditioning = findExerciseById("bike-zone2")!;
+    const work = entry("aerobic", { exercise: conditioning, slotPriority: "primary",
+      prescription: { duration: "20 min", estimatedMinutes: 20, targetRPE: 5 } });
+    const supports = Array.from({ length: 6 }, (_, index) => entry("support-" + index, { slotPriority: "accessory", prescription: { sets: 1 } }));
+    const workout = session([work, ...supports]);
+    const setLogs = { aerobic: [{ ...log(1), actualDurationSeconds: 300, actualRPE: 4 }],
+      ...Object.fromEntries(supports.map(item => [item.id, [log(1)]])) };
+    expect(summarizeSession(workout, setLogs).completionRate).toBeGreaterThan(0.7);
+    expect(summarizeMissionWork(workout, setLogs).completionRate).toBe(0.25);
+    const result = { id: "short-aerobic", completedAt: date, session: workout, objectiveId: "zone-2", objectiveName: "Zone 2", setLogs, summary: summarizeSession(workout, setLogs) };
+    const outcomes = analyzeExerciseOutcomes(result);
+    expect(outcomes[0].setsCompleted).toBe(0.25);
+    expect(outcomes[0].completed).toBe(false);
+    expect(outcomes[0].exceededPrescription).toBe(false);
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    expect(processSessionCompletion(progress, result).progress.objectives.find(o => o.id === "zone-2")?.status).not.toBe("completed");
+  });
+  it("uses reported duration for fatigue but accepts legacy logs without it", () => {
+    const workout = session([entry("timed", { prescription: { duration: "20-30 min zone 2", estimatedMinutes: 30, targetRPE: 5 } })]);
+    expect(summarizeDeliveredWork(workout, { timed: [{ ...log(1), actualDurationSeconds: 1200, actualRPE: 4 }] })).toEqual({ estimatedCompletedMinutes: 20, timeWeightedRPE: 4 });
+    expect(summarizeMissionWork(workout, { timed: [{ ...log(1), actualDurationSeconds: 1200 }] }).completionRate).toBe(1);
+    expect(summarizeDeliveredWork(workout, { timed: [log(1)] }).estimatedCompletedMinutes).toBe(30);
+    expect(summarizeDeliveredWork(workout, { timed: [{ ...log(1), actualDurationSeconds: NaN }] }).estimatedCompletedMinutes).toBe(30);
+  });
+  it("does not create a load progression streak when actual reps fall short of the prescribed range", () => {
+    const workout = session([entry("working", { prescription: { sets: 2, reps: "6-8", targetRPE: 7 } })]);
+    const logs = { working: [{ ...log(1, 40), actualReps: 3 }, { ...log(2, 40), actualReps: 3 }] };
+    expect(summarizeMissionWork(workout, logs).completionRate).toBe(0.5);
+    const record = updateExercisePerformanceFromSession({}, workout, logs, date)[exercise.id];
+    expect(record.lastWorkIncomplete).toBe(true);
+    expect(record.consecutiveUnderTarget).toBe(0);
+  });
+  it("does not require optional filler to complete a primary mission", () => {
+    const workout = session([entry("primary", { slotPriority: "primary" }), entry("filler", { slotPriority: "filler" })]);
+    expect(summarizeMissionWork(workout, { primary: [log(1)], filler: [log(1, 40, "missed")] }).completionRate).toBe(1);
+  });
+});
