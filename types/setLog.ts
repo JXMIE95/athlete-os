@@ -8,6 +8,7 @@ export type SetLog = {
   actualReps?: number;
   actualWeight?: number;
   actualRPE?: number;
+  formBreakdown?: boolean;
   quality: SetQuality;
   completedAt: string;
 };

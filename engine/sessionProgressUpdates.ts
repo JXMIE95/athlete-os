@@ -131,17 +131,19 @@ export function updateExercisePerformanceFromSession(
     const actual = lastSet.actualRPE;
     const validWeight = lastSet.actualWeight !== undefined && Number.isFinite(lastSet.actualWeight) && lastSet.actualWeight >= 0;
     const validRpe = actual !== undefined && Number.isFinite(actual) && actual >= 0 && actual <= 10;
+    const formBreakdown = logs.some(log => log.formBreakdown === true);
     const validEvidence = !session.isDeloadSession && !session.isRecoverySession && logs.length >= expected * 0.7 && target !== undefined && Number.isFinite(target) && actual !== undefined &&
       Number.isFinite(actual) && actual >= 0 && actual <= 10;
     next[exerciseId] = {
       exerciseId,
+      lastFormBreakdown: formBreakdown,
       lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
       lastTargetRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? target : undefined,
       lastRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? actual : undefined,
       lastCompletedAt: completedAt,
       sessionCount: (existing?.sessionCount ?? 0) + 1,
-      consecutiveUnderTarget: validEvidence && actual! <= target! - 1 ? (existing?.consecutiveUnderTarget ?? 0) + 1 : 0,
+      consecutiveUnderTarget: !formBreakdown && validEvidence && actual! <= target! - 1 ? (existing?.consecutiveUnderTarget ?? 0) + 1 : 0,
       consecutiveOverTarget: validEvidence && actual! >= target! + 1 ? (existing?.consecutiveOverTarget ?? 0) + 1 : 0,
     };
   }

@@ -141,7 +141,7 @@ export function SetCard({
         )}
       </div>
 
-      <SetLogForm
+      <SetLogForm key={`${sessionExercise.id}-${setNumber}`}
         setNumber={setNumber}
         prescription={prescription}
         isFinal={isFinal}

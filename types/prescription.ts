@@ -34,6 +34,7 @@ export type Prescription = {
   notes?: string;
   loadStrategy?: LoadStrategy;
   coachingNotes?: string;
+  loadReason?: string;
   progressionNotes?: string;
   regressionNotes?: string;
   density?: PrescriptionDensity;

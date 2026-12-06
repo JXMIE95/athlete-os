@@ -696,6 +696,11 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     weightDecision = { ...weightDecision, weight: previousWeight, reason: "Load held — recovery or pain takes priority over progression." };
   }
 
+  if (input.performance?.lastFormBreakdown && previousWeight !== undefined &&
+      weightDecision.weight !== undefined && weightDecision.weight >= previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Load held because form broke down last time. Repeat with control before increasing weight." };
+  }
+
   // RULE: PR-028 — maintain safe working load during a deload, never progress.
   if ((input.readiness.deloadRequired || input.state.deloadRequested) &&
       previousWeight !== undefined && Number.isFinite(previousWeight) && previousWeight >= 0 &&
@@ -741,6 +746,7 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   }
 
   if (weightDecision.reason) {
+    prescription.loadReason = weightDecision.reason;
     prescription.progressionNotes = `${prescription.progressionNotes ?? ""} ${weightDecision.reason}`.trim();
     prescription.notes = `${prescription.notes ?? ""} ${weightDecision.reason}`.trim();
   }

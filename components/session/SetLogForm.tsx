@@ -26,6 +26,7 @@ export function SetLogForm({
   onLog,
 }: SetLogFormProps) {
   const durationBlock = isDurationBlock(prescription);
+  const [formBreakdown, setFormBreakdown] = useState(false);
   const [quality, setQuality] = useState<SetQuality>("good");
   const [actualRPE, setActualRPE] = useState(prescription.targetRPE ?? 7);
   const [actualReps, setActualReps] = useState(
@@ -44,6 +45,7 @@ export function SetLogForm({
       actualReps: actualReps ? Number(actualReps) : undefined,
       actualWeight: actualWeight ? Number(actualWeight) : undefined,
       actualRPE: prescription.targetRPE !== undefined ? actualRPE : undefined,
+      formBreakdown: formBreakdown || undefined,
       quality,
       completedAt: new Date().toISOString(),
     });
@@ -98,6 +100,13 @@ export function SetLogForm({
             />
           </label>
         </div>
+      )}
+
+      {!durationBlock && (
+        <label className="mt-4 flex items-center gap-2 text-sm text-neutral-300">
+          <input type="checkbox" checked={formBreakdown} onChange={event => setFormBreakdown(event.target.checked)} />
+          My form broke down on this set
+        </label>
       )}
 
       {prescription.targetRPE !== undefined && (

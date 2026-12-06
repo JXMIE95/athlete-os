@@ -10,7 +10,8 @@ export const gobletSquat: MasterExercise = {
   "subcategory": "Front Squat",
   "category": "strength",
   "equipment": [
-    "barbell"
+    "dumbbell",
+    "kettlebell"
   ],
   "primaryGoal": "strength",
   "movementPattern": "squat",
@@ -106,7 +107,7 @@ export const gobletSquat: MasterExercise = {
     }
   ],
   "loadModifiers": [
-    "No barbell: use dumbbell or kettlebell alternative from graph",
+    "Without a dumbbell or kettlebell, use the bodyweight squat regression",
     "Reduce load 10–15% when readiness amber",
     "Swap to regression when pain ≥4/10"
   ],

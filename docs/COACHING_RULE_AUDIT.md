@@ -4,7 +4,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 
 | Rule | Name | Status | Evidence |
 |---|---|---|---|
-| MP-001 | Never Progress Load Before Movement Quality | Unverified | — |
+| MP-001 | Never Progress Load Before Movement Quality | Partial | Explicit form breakdown on a completed working set blocks the next load increase. This test does not establish every joint-specific regression. See `engine/progressionJourney.test.ts`. |
 | MP-002 | Never Remove Primary Movement Intent | Unverified | — |
 | MP-003 | Remove Accessories Before Compounds | Unverified | — |
 | MP-004 | Power Precedes Maximal Strength Same Session | Unverified | — |
@@ -78,7 +78,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-012 | Intermediate Load Percent Cap | Unverified | — |
 | PR-013 | Advanced Load Percent Cap | Unverified | — |
 | PR-014 | Standard Increment 2.5kg | Implemented | lib/progression.ts baseline roundToNearest2_5; progression.rules.test.ts verifies 3 baseline calculations and nonstandard matched load hold; CI #359 passed |
-| PR-015 | Exercise Progression Chain | Unverified | — |
+| PR-015 | Exercise Progression Chain | Partial | The next beginner variation offered after completion is linked, one tier higher and under the training-age ceiling. Automatic progression across every movement tree is unverified. See `engine/progressionJourney.test.ts`. |
 | PR-016 | Long Eccentric Progression | Unverified | — |
 | PR-017 | Pause Progression | Unverified | — |
 | PR-018 | Density Progression Last | Unverified | — |
@@ -94,7 +94,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-028 | Deload Week Volume Not Load First | Partial | deloadRules.test.ts verifies set reduction, load hold, regression safety and swap restriction; missionWork.test.ts verifies no progression evidence; CI #338 passed. Whole-set rounding and stronger safety regressions can exceed 5% load reduction; daily history unavailable |
 | PR-029 | Hypertrophy Accessory Rep Progression | Unverified | — |
 | PR-030 | Progression Reason in Notes | Unverified | — |
-| RG-001 | Pain Triggers Regression | Unverified | — |
+| RG-001 | Pain Triggers Regression | Partial | A painful hip excludes the starter hip bridge and selects an eligible same-pattern replacement. Other joints and non-starter missions require further coverage. See `engine/progressionJourney.test.ts`. |
 | RG-002 | Poor Movement Quality Triggers Regression | Unverified | — |
 | RG-003 | Fatigue Modifies Accessories First | Unverified | — |
 | RG-004 | Never Regress Entire Session for One Failure | Unverified | — |
@@ -110,7 +110,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | RG-014 | Tempo Regression Slower | Unverified | — |
 | RG-015 | RPE Target Regression | Unverified | — |
 | RG-016 | Volume Regression Before Pattern Abandonment | Unverified | — |
-| RG-017 | Equipment Regression Bodyweight | Unverified | — |
+| RG-017 | Equipment Regression Bodyweight | Partial | With only bodyweight available, a scheduled goblet squat becomes a bodyweight squat and the dashboard explains the substitution. Other patterns require further coverage. See `engine/progressionJourney.test.ts`. |
 | RG-018 | Severe Pain Minimal Activation | Unverified | — |
 | RG-019 | Moderate Pain Thorough Activation | Unverified | — |
 | RG-020 | Session Continues After Regression | Unverified | — |

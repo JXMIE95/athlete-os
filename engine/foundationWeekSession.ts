@@ -121,19 +121,28 @@ export function buildFoundationWeekSession(
   const phases = new Map<string, SessionPhase>();
 
   for (const slot of daySlots) {
-    const exercise = findExerciseById(slot.exerciseId);
-    if (!exercise) {
+    const planned = findExerciseById(slot.exerciseId);
+    if (!planned) {
       reasons.push(`Skipped missing exercise: ${slot.exerciseId}.`);
       continue;
     }
-    if (!athleteHasEquipment(exercise, athlete)) {
-      reasons.push(`Skipped ${exercise.name} — equipment unavailable.`);
-      continue;
-    }
-
-    if (!lookup(exercise.id)) {
-      reasons.push(`Skipped ${exercise.name} — current safety or difficulty limits.`);
-      continue;
+    let exercise = lookup(planned.id);
+    let selectionReason = `Foundation Week · ${slot.phase}: ${slot.rationale}`;
+    if (!exercise) {
+      const cause = athleteHasEquipment(planned, athlete)
+        ? "today's pain or difficulty limits" : "unavailable equipment";
+      const replacements = [...planned.regressionOptions, ...planned.alternatives];
+      exercise = replacements.map(lookup).find(candidate => candidate &&
+        candidate.movementPattern === planned.movementPattern && candidate.category === planned.category &&
+        candidate.intents.some(intent => planned.intents.includes(intent)) &&
+        candidate.difficulty <= planned.difficulty && !phases.has(candidate.id) &&
+        !daySlots.some(other => other.exerciseId === candidate.id));
+      if (!exercise) {
+        reasons.push(`Skipped ${planned.name} due to ${cause}.`);
+        continue;
+      }
+      selectionReason = `Replaced ${planned.name} with ${exercise.name} due to ${cause}, keeping the ${planned.movementPattern} pattern.`;
+      reasons.push(selectionReason);
     }
     const phase = slot.phase === "prep"
       ? (exercise.movementPattern === "locomotion" ? "raise" : "activate")
@@ -142,7 +151,7 @@ export function buildFoundationWeekSession(
     slots.push({
       exercise,
       requirement: buildRequirement(slot, exercise, athlete),
-      selectionReason: `Foundation Week · ${slot.phase}: ${slot.rationale}`,
+      selectionReason,
     });
   }
 

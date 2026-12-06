@@ -47,6 +47,8 @@ export type WeekPlanExercise = {
   prescription: string;
   sessionPhase?: string;
   isGold: boolean;
+  loadReason?: string;
+  replacementReason?: string;
   isStarter: boolean;
   isRamp: boolean;
 };
@@ -346,7 +348,8 @@ function sortedObjectives(objectives: TrainingObjective[]): TrainingObjective[] 
 function formatPrescription(prescription: Prescription): string {
   if (prescription.duration) return prescription.duration;
   if (prescription.sets && prescription.reps) {
-    return `${prescription.sets} × ${prescription.reps}`;
+    const weight = prescription.targetWeight === undefined ? "" : ` · ${prescription.targetWeight} kg`;
+    return `${prescription.sets} × ${prescription.reps}${weight}`;
   }
   return "—";
 }
@@ -359,6 +362,8 @@ function toWeekPlanExercises(exercises: SessionExercise[]): WeekPlanExercise[] {
     prescription: formatPrescription(sessionExercise.prescription),
     sessionPhase: sessionExercise.sessionPhase,
     isGold: sessionExercise.coaching?.coachingTier === "gold",
+    loadReason: sessionExercise.prescription.loadReason,
+    replacementReason: sessionExercise.selectionReason.startsWith("Replaced ") ? sessionExercise.selectionReason : undefined,
     isStarter: !!sessionExercise.foundationSlot,
     isRamp: !!sessionExercise.rampSet,
   }));

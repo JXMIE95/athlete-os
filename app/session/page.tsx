@@ -125,9 +125,10 @@ export default function SessionPage() {
       readiness: workout.decision.readiness,
       athlete: athlete ?? getAthleteOrDefault(),
       excludeIds: session.exercises.map((item) => item.exercise.id),
+      lastFormBreakdown: progress.exercisePerformance[currentExercise.exercise.id]?.lastFormBreakdown,
       learningProfile: progress.learning,
     };
-  }, [session, currentExercise, athlete, progress.learning]);
+  }, [session, currentExercise, athlete, progress.learning, progress.exercisePerformance]);
 
   const openSwapModal = useCallback(
     (kind: ExerciseSwapKind) => {

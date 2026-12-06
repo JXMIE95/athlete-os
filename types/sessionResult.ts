@@ -25,6 +25,7 @@ export type CompletedSessionResult = {
 export type ExercisePerformanceRecord = {
   exerciseId: string;
   lastWeight?: number;
+  lastFormBreakdown?: boolean;
   lastReps?: number;
   lastTargetRPE?: number;
   lastRPE?: number;
