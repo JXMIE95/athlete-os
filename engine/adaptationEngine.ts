@@ -23,7 +23,7 @@ import type { BlueprintId, MovementPattern } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
-import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues, MOVEMENT_ISSUE_LABELS } from "../lib/sessionSets";
 import { summarizeSession, summarizeMissionWork, summarizeDeliveredWork } from "./sessionProgressUpdates";
 import { calculateReadiness } from "./readiness";
 import {
@@ -138,7 +138,8 @@ export function analyzeExerciseOutcomes(
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
       .map(log => [log.setNumber, log])).values()];
     const completedLogs = logs.filter((l) => l.quality !== "missed");
-    const formBreakdown = logs.some(log => log.formBreakdown === true);
+    const movementIssues = observedMovementIssues(logs);
+    const formBreakdown = hasMovementBreakdown(logs);
     const setsCompleted = completedLogs.length;
     const skipped = setsCompleted === 0;
     const completed = setsCompleted > 0 && setsCompleted >= expected * 0.6;
@@ -169,6 +170,7 @@ export function analyzeExerciseOutcomes(
       category: sessionExercise.exercise.category,
       preparation: isPreparationExercise(sessionExercise),
       formBreakdown,
+      movementIssues,
       completed,
       skipped,
       setsCompleted,
@@ -264,7 +266,7 @@ export function calculateRegression(input: RegressionInput): RegressionFlag[] {
   const failed = input.exerciseOutcomes.filter(o => !o.preparation && !o.skipped && o.failedPrescription);
   for (const outcome of input.exerciseOutcomes.filter(o => !o.preparation && o.formBreakdown)) {
     flags.push({ dimension: "movement_quality", pattern: outcome.pattern, exerciseId: outcome.exerciseId,
-      message: "Form breakdown reported — repeat with control or choose a suitable regression.", severity: "moderate" });
+      message: outcome.movementIssues?.length ? `Movement quality: ${outcome.movementIssues.map(issue => MOVEMENT_ISSUE_LABELS[issue]).join("; ")} — regress while preserving intent.` : "Form breakdown reported — repeat with control or choose a suitable regression.", severity: "moderate" });
   }
 
   if (failed.length >= 2) {
