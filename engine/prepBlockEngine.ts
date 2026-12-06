@@ -79,6 +79,8 @@ function prepPrescription(
   if (FLOW_PREP_IDS.has(exercise.id)) {
     return {
       duration: exercise.id === "movement-prep" ? "5 min" : "3 min",
+      targetRPE: 3,
+      loadStrategy: "technique",
       notes:
         phase === "raise"
           ? "Raise pulse gradually — smooth and controlled."
