@@ -122,11 +122,12 @@ export function updateExercisePerformanceFromSession(
 
     if (logs.length === 0) {
       const id = sessionExercise.exercise.id;
-      if (next[id]) {
+      if (next[id] || formBreakdown) {
         next[id] = {
-          ...next[id], lastWorkIncomplete: true, lastRPE: undefined, lastTargetRPE: undefined,
-          lastFormBreakdown: formBreakdown || next[id].lastFormBreakdown,
-          lastMovementIssues: movementIssues.length ? movementIssues : next[id].lastMovementIssues,
+          ...next[id], exerciseId: id, sessionCount: next[id]?.sessionCount ?? 0,
+          lastWorkIncomplete: true, lastRPE: undefined, lastTargetRPE: undefined,
+          lastFormBreakdown: formBreakdown || next[id]?.lastFormBreakdown,
+          lastMovementIssues: movementIssues.length ? movementIssues : next[id]?.lastMovementIssues,
           lastCompletedAt: completedAt,
           consecutiveUnderTarget: 0, consecutiveOverTarget: 0,
         };
@@ -147,8 +148,8 @@ export function updateExercisePerformanceFromSession(
     next[exerciseId] = {
       exerciseId,
       lastWorkIncomplete: incomplete,
-      lastFormBreakdown: formBreakdown,
-      lastMovementIssues: movementIssues.length ? movementIssues : undefined,
+      lastFormBreakdown: formBreakdown || (incomplete && Boolean(existing?.lastFormBreakdown)),
+      lastMovementIssues: movementIssues.length ? movementIssues : incomplete ? existing?.lastMovementIssues : undefined,
       lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
       lastTargetRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? target : undefined,
