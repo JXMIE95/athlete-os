@@ -75,3 +75,11 @@ it("persists an initial schedule containing only current and future training day
   const later = recordMissedScheduledSessions(initial, new Date("2026-07-18T10:00:00Z"));
   expect(later.missedSessions).toHaveLength(2);
 });
+
+it("records a missed non-carryable mobility assignment without inventing objective carry-forward debt", () => {
+  const progress = fixture();
+  progress.weekSchedule!.assignments = [{ dayOfWeek: 1, objectiveId: "mobility" }];
+  const recorded = recordMissedScheduledSessions(progress, now);
+  expect(recorded.missedSessions?.map(e => e.objectiveId)).toEqual(["mobility"]);
+  expect(recorded.trainingDebt).toEqual([]);
+});
