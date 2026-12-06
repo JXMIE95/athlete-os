@@ -7,7 +7,7 @@ import { buildSession } from "./sessionBuilder";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { trainingRecoveryContext } from "./readiness";
 import { estimateSessionMinutes } from "./sessionDensity";
-import { getSetCount } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
 import type { AthleteProgress } from "../types/athleteProgress";
 import type { SessionSetLogs } from "../types/setLog";
 
@@ -81,10 +81,14 @@ describe("Longitudinal athlete journeys", () => {
             expect(["jump", "sprint"].includes(pattern)).toBe(false);
           }
           expect(rx.targetWeight === undefined || (Number.isFinite(rx.targetWeight) && rx.targetWeight >= 0)).toBe(true);
+          // Simulate harder working sets without making the warm-up harder or
+          // supplying effort for blocks where the logging form has no RPE input.
+          const plateauOvershoot = scenario === "performance plateau" && week % 4 < 2 && !isPreparationExercise(entry);
+          const actualRPE = rx.targetRPE === undefined ? undefined : Math.min(10, rx.targetRPE + (plateauOvershoot ? 2 : 0));
           setLogs[entry.id] = Array.from({ length: getSetCount(rx) }, (_, index) => ({
             setNumber: index + 1, quality: scenario === "interrupted training" && index % 3 === 2 ? "missed" as const : "good" as const, completedAt,
             targetWeight: rx.targetWeight, actualWeight: rx.targetWeight,
-            targetRPE: rx.targetRPE, actualRPE: scenario === "performance plateau" ? Math.min(10, (rx.targetRPE ?? 5) + (week % 4 < 2 ? 2 : 0)) : rx.targetRPE ?? 5,
+            targetRPE: rx.targetRPE, actualRPE,
           }));
         }
         const result = { id: `journey-${week}-${day}`, completedAt, objectiveId: mission.id,

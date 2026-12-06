@@ -663,7 +663,7 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   } else if (graphMeta.category === "warmup" || graphMeta.isMobilitySlot) {
     prescription.duration = undefined;
     prescription.rest = prescription.rest ?? "30 sec";
-    prescription.targetRPE = 3;
+    prescription.targetRPE = prescription.targetRPE ?? 3;
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
 
