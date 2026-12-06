@@ -65,3 +65,13 @@ describe("missed scheduled training", () => {
     expect(built.session.exercises.some(e => e.slotPriority === "filler")).toBe(false);
   });
 });
+
+it("persists an initial schedule containing only current and future training days", () => {
+  const athlete = { ...DEFAULT_ATHLETE, trainingDays: [1, 3, 4, 5] };
+  const initial = ensureWeeklyObjectives({ ...fixture(), weekSchedule: undefined }, athlete, now).progress;
+  expect(initial.weekSchedule?.assignments.length).toBe(2);
+  expect(initial.weekSchedule?.assignments.every(a => a.dayOfWeek >= now.getDay())).toBe(true);
+  expect(initial.missedSessions).toBeUndefined();
+  const later = recordMissedScheduledSessions(initial, new Date("2026-07-18T10:00:00Z"));
+  expect(later.missedSessions).toHaveLength(2);
+});
