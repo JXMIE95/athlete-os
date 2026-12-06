@@ -1,4 +1,7 @@
 import { missionCompletionRate } from "./sessionProgressUpdates";
+import { sessionsCompletedThisWeek, startOfWeek } from "../lib/weekBounds";
+import { debtBoostForObjective } from "./trainingDebtEngine";
+import type { TrainingDebt } from "../types/trainingDebt";
 import type { Goal } from "../types/athlete";
 
 import type { TrainingObjective } from "../types/objectives";
@@ -403,42 +406,6 @@ const MIN_ROSTER_PRIORITY = 45;
 
 
 
-function startOfWeek(date: Date): Date {
-
-  const d = new Date(date);
-
-  const day = d.getDay();
-
-  d.setHours(0, 0, 0, 0);
-
-  d.setDate(d.getDate() - day);
-
-  return d;
-
-}
-
-
-
-function sessionsCompletedThisWeek(
-
-  sessionHistory: CompletedSessionResult[],
-
-  now = new Date()
-
-): number {
-
-  const weekStart = startOfWeek(now);
-
-  return sessionHistory.filter(
-
-    (entry) => new Date(entry.completedAt) >= weekStart && new Date(entry.completedAt) <= now
-
-  ).length;
-
-}
-
-
-
 function resolveObjectiveIdsForGoals(goals: Goal[]): Set<string> {
 
   const ids = new Set<string>();
@@ -503,7 +470,7 @@ export function buildWeeklyObjectivesFromGoals(
 
   const weights: Record<string, { priority: number; urgency: number }> = {};
 
-  const rosterIds = resolveObjectiveIdsForGoals(goals);
+  const rosterIds = resolveObjectiveIdsForGoals(goals.length ? goals : [primary]);
 
 
 
@@ -635,7 +602,8 @@ export function assignWeeklyObjectiveSlots(
 
   sessionHistory: CompletedSessionResult[],
 
-  now = new Date()
+  now = new Date(),
+  trainingDebt: TrainingDebt[] = []
 
 ): TrainingObjective[] {
 
@@ -647,13 +615,13 @@ export function assignWeeklyObjectiveSlots(
     return Math.min(150, Math.max(0, days - 7) * 8);
   };
   const sorted = [...objectives].sort((a,b) =>
-    b.priority + b.urgency + debtBoost(b.id) - a.priority - a.urgency - debtBoost(a.id));
+    b.priority + b.urgency + debtBoost(b.id) + debtBoostForObjective(b.id, trainingDebt) - a.priority - a.urgency - debtBoost(a.id) - debtBoostForObjective(a.id, trainingDebt));
 
   const slotsRemaining = Math.max(
 
     0,
 
-    trainingDaysPerWeek - sessionsCompletedThisWeek(sessionHistory, now)
+    trainingDaysPerWeek - sessionsCompletedThisWeek(sessionHistory, now).length
 
   );
 
@@ -700,6 +668,7 @@ export function syncObjectivesWithGoals(
     trainingDaysPerWeek?: number;
 
     sessionHistory?: CompletedSessionResult[];
+    trainingDebt?: TrainingDebt[];
 
     now?: Date;
 
@@ -737,7 +706,8 @@ export function syncObjectivesWithGoals(
 
       options.sessionHistory ?? [],
 
-      options.now
+      options.now,
+      options.trainingDebt
 
     );
 
@@ -827,7 +797,7 @@ export function needsWeeklyObjectiveRefresh(
 
 
 
-  const lastSession = sessionHistory[0];
+  const lastSession = sessionHistory.filter(entry => Number.isFinite(Date.parse(entry.completedAt)) && Date.parse(entry.completedAt) <= now.getTime() && !entry.session.isRecoverySession && entry.objectiveId !== "recovery-movement").sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt))[0];
 
   if (!lastSession) return false;
 
@@ -890,6 +860,7 @@ export function ensureWeeklyObjectives(
     trainingDaysPerWeek: trainingDays,
 
     sessionHistory: progress.sessionHistory,
+    trainingDebt: progress.trainingDebt,
 
     now,
 
@@ -938,7 +909,8 @@ export function ensureWeeklyObjectives(
 
       progress.sessionHistory,
 
-      now
+      now,
+      trainingDebt
 
     );
 
@@ -984,7 +956,8 @@ export function ensureWeeklyObjectives(
 
       progress.sessionHistory,
 
-      now
+      now,
+      trainingDebt
 
     );
 
