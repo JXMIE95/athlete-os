@@ -1,3 +1,4 @@
+import type { MovementQualityDimension } from "./movement";
 import type { TrainingSession } from "./session";
 import type { SessionSetLogs } from "./setLog";
 
@@ -27,6 +28,7 @@ export type ExercisePerformanceRecord = {
   lastWeight?: number;
   lastWorkIncomplete?: boolean;
   lastFormBreakdown?: boolean;
+  lastMovementIssues?: MovementQualityDimension[];
   lastReps?: number;
   lastTargetRPE?: number;
   lastRPE?: number;
