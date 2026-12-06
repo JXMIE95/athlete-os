@@ -332,6 +332,12 @@ export function exerciseFulfillsMovementRequirement(
   if (!graphPatternMatches(graph, requirement.pattern)) {
     return { fits: false, score: 0, reasons: ["pattern mismatch"] };
   }
+  if (requirement.maxProgressionLevel !== undefined && graph.difficulty > requirement.maxProgressionLevel) {
+    return { fits: false, score: -1000, reasons: ["above progression cap"] };
+  }
+  if (requirement.maxSkillDemand !== undefined && graph.skillRequirement > requirement.maxSkillDemand) {
+    return { fits: false, score: -1000, reasons: ["above skill demand cap"] };
+  }
   score += 40;
   reasons.push("pattern match");
 
