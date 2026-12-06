@@ -111,11 +111,12 @@ export function SetCard({
         <p className="label">Target</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {durationBlock ? (
-            <span className="pill text-sm">{prescription.duration}</span>
+            <><span className="pill text-sm">{prescription.duration}</span>{prescription.targetRPE !== undefined && <span className="pill text-sm">RPE {prescription.targetRPE}</span>}</>
           ) : (
             <>
+              {prescription.duration && <span className="pill text-sm">{prescription.duration} per set</span>}
               {prescription.reps && (
-                <span className="pill text-sm">{prescription.reps} reps</span>
+                <span className="pill text-sm">{prescription.reps}{/^\\d+(?:[-–]\\d+)?$/.test(prescription.reps) ? " reps" : ""}</span>
               )}
               {prescription.targetWeight !== undefined && (
                 <span className="pill text-sm">
