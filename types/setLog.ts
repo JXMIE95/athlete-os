@@ -8,6 +8,8 @@ export type SetLog = {
   targetWeight?: number;
   targetRPE?: number;
   actualReps?: number;
+  /** Athlete-reported active duration of a timed block or hold, in seconds. */
+  actualDurationSeconds?: number;
   actualWeight?: number;
   actualRPE?: number;
   formBreakdown?: boolean;
