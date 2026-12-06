@@ -23,7 +23,7 @@ import type { BlueprintId, MovementPattern } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
-import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues, MOVEMENT_ISSUE_LABELS } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues, MOVEMENT_ISSUE_LABELS, setCompletionFraction } from "../lib/sessionSets";
 import { summarizeSession, summarizeMissionWork, summarizeDeliveredWork } from "./sessionProgressUpdates";
 import { calculateReadiness } from "./readiness";
 import {
@@ -140,7 +140,7 @@ export function analyzeExerciseOutcomes(
     const completedLogs = logs.filter((l) => l.quality !== "missed");
     const movementIssues = observedMovementIssues(logs);
     const formBreakdown = hasMovementBreakdown(logs);
-    const setsCompleted = completedLogs.length;
+    const setsCompleted = completedLogs.reduce((sum, log) => sum + setCompletionFraction(log, sessionExercise.prescription), 0);
     const skipped = setsCompleted === 0;
     const completed = setsCompleted > 0 && setsCompleted >= expected * 0.6;
 
