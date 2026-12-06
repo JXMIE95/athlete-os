@@ -5,7 +5,7 @@ import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { findExerciseById } from "../data/exerciseLibrary";
-import { calculateFatigue, calculateSessionFatigueLoad, calculateRecovery, analyzeExerciseOutcomes } from "./adaptationEngine";
+import { calculateFatigue, calculateSessionFatigueLoad, calculateRecovery, analyzeExerciseOutcomes, processCompletedSession, recommendBlueprintSwitch } from "./adaptationEngine";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { summarizeMissionWork, summarizeDeliveredWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -286,4 +286,37 @@ it("shows actual working history rather than ramp weights or unrecorded planned 
   expect(entries[0].incomplete).toBe(true);
   expect(formatExerciseTrendLine(entries)).not.toContain("50kg");
   expect(formatExerciseTrendLine(entries)).not.toContain("20kg");
+});
+
+describe("consistent coaching recommendations", () => {
+  const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+  it("describes a fatigue-triggered blueprint downgrade as regression, not progression", () => {
+    const workout = session([entry("work")]);
+    const logs = { work: [log(1)] };
+    const result = { id: "fatigue-downgrade", completedAt: date, session: workout, objectiveId: "lower-force",
+      objectiveName: "Lower force", readinessStatus: "green" as const, setLogs: logs, summary: summarizeSession(workout, logs) };
+    const input = { athlete: DEFAULT_ATHLETE, state: TODAY_STATE, progress, result, blueprintId: "strength" as const };
+    const initial = processCompletedSession(input);
+    const next = processCompletedSession({ ...input, progress: { ...progress,
+      adaptation: { ...initial.adaptation, fatigue: 95, lastAdaptedAt: date } } });
+    expect(next.blueprintRecommendation).toMatchObject({ shouldSwitch: true, from: "strength", to: "athletic-foundation" });
+    expect(next.blueprintRecommendation.reasons[0]).toContain("elevated fatigue");
+    expect(next.nextSessionRecommendations.some(r => r.kind === "blueprint_regression")).toBe(true);
+    expect(next.nextSessionRecommendations.some(r => r.kind === "blueprint_progression")).toBe(false);
+    expect(recommendBlueprintSwitch({ athlete: { ...DEFAULT_ATHLETE, trainingAge: "advanced" }, blueprintId: "athletic-foundation",
+      adaptation: { ...next.adaptation, fatigue: 95, blueprintProgress: 95 }, consecutiveStrongSessions: 5,
+      consecutiveWeakSessions: 0, trainingDebt: [] }).shouldSwitch).toBe(false);
+  });
+  it("does not encourage load increases after deloads or partial work", () => {
+    for (const [workout, logs] of [
+      [{ ...session([entry("work")]), isDeloadSession: true }, { work: [log(1)] }],
+      [session([entry("work", { prescription: { sets: 2, targetRPE: 7 } })]), { work: [log(1)] }],
+    ] as const) {
+      const setLogs = structuredClone(logs) as SessionSetLogs;
+      const result = { id: "hold", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force",
+        readinessStatus: "green" as const, setLogs, summary: summarizeSession(workout, setLogs) };
+      const outcome = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE });
+      expect(outcome.messages.some(m => m.includes("load may increase"))).toBe(false);
+    }
+  });
 });
