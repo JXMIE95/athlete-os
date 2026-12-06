@@ -4,7 +4,7 @@ import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { findExerciseById } from "../data/exerciseLibrary";
-import { calculateFatigue, calculateSessionFatigueLoad, calculateRecovery } from "./adaptationEngine";
+import { calculateFatigue, calculateSessionFatigueLoad, calculateRecovery, analyzeExerciseOutcomes } from "./adaptationEngine";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { summarizeMissionWork, summarizeDeliveredWork, updateExercisePerformanceFromSession } from "./sessionProgressUpdates";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -182,5 +182,34 @@ describe("progression after incomplete working sets", () => {
     expect(restored.consecutiveUnderTarget).toBe(1);
     expect(prescribeExerciseLegacy({ athlete: DEFAULT_ATHLETE, state, exercise,
       readiness: { score: 100, status: "green", limitingFactors: [] }, performance: restored }).prescription.targetWeight).toBe(45);
+  });
+});
+
+describe("form quality across the coaching loop", () => {
+  it("does not reward low RPE when form broke down, and gives a quality-first recommendation", () => {
+    const workout = session([entry("work", { prescription: { sets: 2, targetRPE: 7 } })]);
+    const logs = { work: [{ ...log(1), formBreakdown: true }, log(2)] };
+    const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+    const result = { id: "quality", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", readinessStatus: "green" as const, setLogs: logs, summary: summarizeSession(workout, logs) };
+    const outcome = analyzeExerciseOutcomes(result)[0];
+    expect(outcome.formBreakdown).toBe(true);
+    expect(outcome.exceededPrescription).toBe(false);
+    expect(outcome.failedPrescription).toBe(true);
+    const next = processSessionCompletion(progress, result, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }).progress;
+    expect(next.adaptation?.progressionFlags).toEqual([]);
+    expect(next.adaptation?.consecutiveStrongSessions).toBe(0);
+    expect(next.adaptation?.regressionFlags.some(f => f.exerciseId === exercise.id && f.dimension === "movement_quality")).toBe(true);
+    expect(next.learning?.exercisePreferences[exercise.id]?.successCount).toBe(0);
+    expect(next.learning?.exercisePreferences[exercise.id]?.failureCount).toBe(1);
+    expect(next.learning?.exercisePreferences[exercise.id]?.preferenceScore).toBe(0);
+    expect(next.learning?.movementPreferences.squat?.qualityTrend).toBeLessThan(0);
+  });
+
+  it("does not interpret uncompleted sets as exceeding a prescription", () => {
+    const workout = session([entry("work", { prescription: { sets: 4, targetRPE: 7 } })]);
+    const logs = { work: [log(1), log(2), log(3)] };
+    const outcome = analyzeExerciseOutcomes({ id: "partial", completedAt: date, session: workout, objectiveId: "lower-force",
+      objectiveName: "Lower force", setLogs: logs, summary: summarizeSession(workout, logs) })[0];
+    expect(outcome.exceededPrescription).toBe(false);
   });
 });
