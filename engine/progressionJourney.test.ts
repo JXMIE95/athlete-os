@@ -7,6 +7,7 @@ import { findExerciseById } from "../data/exerciseLibrary";
 import { selectExerciseForRequirement } from "./exerciseSelector";
 import { findProgressionSwapOptions } from "./exerciseSwap";
 import { getSetCount } from "../lib/sessionSets";
+import { calculateQualityDebt } from "./trainingDebtEngine";
 import { prescribeExerciseLegacy } from "./prescriptionEngine";
 import { buildSession } from "./sessionBuilder";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
@@ -140,4 +141,19 @@ it("records a painful stopped first attempt even without any completed set", () 
   expect(next.exercisePerformance[exercise.id].lastMovementIssues).toEqual(["pain_free"]);
   expect(next.exercisePerformance[exercise.id].lastWeight).toBeUndefined();
   expect(next.exercisePerformance[exercise.id].lastWorkIncomplete).toBe(true);
+});
+
+it("retains strength-quality debt after a form failure despite physically completing all sets", () => {
+  const exercise = findExerciseById("goblet-squat")!;
+  const session = { id: "strength", title: "Strength", mission: "Lower force", week: 1, day: 1, duration: 15, focus: [],
+    exercises: [{ id: "work", exercise, prescription: { sets: 2 }, selectionReason: "fixture" }] };
+  const good = { setNumber: 1, quality: "good" as const, completedAt };
+  const result = (failed: boolean) => {
+    const setLogs = { work: [{ ...good, movementIssues: failed ? ["control" as const] : undefined }, { ...good, setNumber: 2 }] };
+    return { id: "strength-result", completedAt, session, objectiveId: mission.id, objectiveName: mission.name, setLogs, summary: summarizeSession(session, setLogs) };
+  };
+  expect(result(true).summary.completionRate).toBe(1);
+  const valid = calculateQualityDebt({ completedSessions: [result(false)], evaluatedAt: now.toISOString() }, {});
+  const invalid = calculateQualityDebt({ completedSessions: [result(true)], evaluatedAt: now.toISOString() }, {});
+  expect(invalid.strength ?? 0).toBeGreaterThan(valid.strength ?? 0);
 });
