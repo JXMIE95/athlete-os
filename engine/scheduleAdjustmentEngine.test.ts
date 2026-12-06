@@ -197,3 +197,30 @@ describe("schedule adjustment", () => {
     expect(assignments.has(5)).toBe(true);
   });
 });
+
+describe("weekly schedule evidence", () => {
+  const now = new Date("2026-07-16T10:00:00Z");
+  it("refills empty future days without preserving duplicate, past or dropped assignments", () => {
+    const progress = makeProgress({
+      objectives: WEEKLY_OBJECTIVES.map(o => ({ ...o, status: o.id === "power" ? "dropped" : "pending" })),
+      weekSchedule: { weekStart: startOfWeek(now).toISOString(), updatedAt: now.toISOString(), coachNotes: [],
+        assignments: [{ dayOfWeek: 1, objectiveId: "lower-force" }, { dayOfWeek: 4, objectiveId: "upper-strength" },
+          { dayOfWeek: 5, objectiveId: "upper-strength" }, { dayOfWeek: 5, objectiveId: "power" }] },
+    });
+    const assignments = resolveWeekMissionAssignments({ progress, trainingDays: [1, 4, 5], orderedMissions: progress.objectives, now });
+    expect(assignments.has(1)).toBe(false);
+    expect(assignments.get(4)?.id).toBe("upper-strength");
+    expect(assignments.get(5)).toBeDefined();
+    expect(assignments.get(5)?.id).not.toBe("upper-strength");
+    expect(assignments.get(5)?.id).not.toBe("power");
+  });
+  it("does not count an incomplete earlier session as a completed mission", () => {
+    const progress = makeProgress({ sessionHistory: [{
+      id: "partial", completedAt: "2026-07-13T10:00:00Z", objectiveId: "lower-force", objectiveName: "Lower Force",
+      setLogs: {}, summary: { totalSets: 4, completedSets: 1, missedSets: 3, completionRate: 0.25 },
+      session: { id: "partial", week: 1, day: 1, focus: [], title: "Partial", mission: "Lower Force", duration: 20, exercises: [] },
+    }] });
+    const assignments = resolveWeekMissionAssignments({ progress, trainingDays: [1, 4, 5, 6], orderedMissions: progress.objectives, now });
+    expect([...assignments.values()].some(m => m.id === "lower-force")).toBe(true);
+  });
+});
