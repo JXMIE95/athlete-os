@@ -90,3 +90,31 @@ export function resolveCompetitionTarget(
     phase,
   };
 }
+
+/** Re-evaluate saved event metadata at the requested date. Past or invalid
+ * targets must not leave an athlete permanently in taper. Date-only targets
+ * remain active through their local calendar day.
+ */
+export function activeCompetitionTarget(
+  competition: CompetitionTarget | undefined,
+  now = new Date()
+): CompetitionTarget | undefined {
+  if (!competition || !Number.isFinite(now.getTime())) return undefined;
+  const parsed = new Date(competition.date);
+  if (!Number.isFinite(parsed.getTime())) return undefined;
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(competition.date);
+  if (dateOnly) {
+    const day = new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]));
+    if (day.getFullYear() !== Number(dateOnly[1]) || day.getMonth() !== Number(dateOnly[2]) - 1 || day.getDate() !== Number(dateOnly[3])) return undefined;
+    const end = new Date(day);
+    end.setDate(end.getDate() + 1);
+    if (now >= end) return undefined;
+    const currentDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const calendarDays = (Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) - Date.UTC(currentDay.getFullYear(), currentDay.getMonth(), currentDay.getDate())) / 86_400_000;
+    const weeksOut = Math.ceil(calendarDays / 7);
+    const phase: CompetitionPhase = weeksOut <= 1 ? "taper" : weeksOut <= 3 ? "peak" : weeksOut <= 8 ? "build" : "base";
+    return { ...competition, label: competitionLabel(competition.type), weeksOut, phase };
+  }
+  if (parsed < now) return undefined;
+  return resolveCompetitionTarget(competition.type, competition.date, now);
+}
