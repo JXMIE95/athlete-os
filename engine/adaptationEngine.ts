@@ -23,8 +23,8 @@ import type { BlueprintId, MovementPattern } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { AthleteState } from "../types/state";
 import type { CompletedSessionResult } from "../types/sessionResult";
-import { getSetCount } from "../lib/sessionSets";
-import { summarizeSession } from "./sessionProgressUpdates";
+import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues, MOVEMENT_ISSUE_LABELS, setCompletionFraction } from "../lib/sessionSets";
+import { summarizeSession, summarizeMissionWork, summarizeDeliveredWork } from "./sessionProgressUpdates";
 import { calculateReadiness } from "./readiness";
 import {
   updateExercisePerformanceFromSession,
@@ -59,7 +59,7 @@ const BLUEPRINT_DOWNGRADE_CHAIN: Partial<Record<BlueprintId, BlueprintId>> = {
 
 const POSTERIOR_PATTERNS: MovementPattern[] = ["hinge", "pull"];
 const UNILATERAL_PATTERNS: MovementPattern[] = ["lunge", "step"];
-const SPRINT_PATTERNS: MovementPattern[] = ["sprint", "locomotion", "change_direction"];
+const SPRINT_PATTERNS: MovementPattern[] = ["sprint", "change_direction"];
 const JUMP_PATTERNS: MovementPattern[] = ["jump", "land", "throw"];
 
 function clamp(value: number, min: number, max: number): number {
@@ -126,22 +126,27 @@ function bumpDimension(
   };
 }
 
-function analyzeExerciseOutcomes(
+export function analyzeExerciseOutcomes(
   result: CompletedSessionResult
 ): SessionExerciseOutcome[] {
   const outcomes: SessionExerciseOutcome[] = [];
 
   for (const sessionExercise of result.session.exercises) {
+    if (sessionExercise.rampSet) continue;
     const expected = getSetCount(sessionExercise.prescription);
-    const logs = result.setLogs[sessionExercise.id] ?? [];
+    const logs = [...new Map((result.setLogs[sessionExercise.id] ?? [])
+      .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
+      .map(log => [log.setNumber, log])).values()];
     const completedLogs = logs.filter((l) => l.quality !== "missed");
-    const setsCompleted = completedLogs.length;
+    const movementIssues = observedMovementIssues(logs);
+    const formBreakdown = hasMovementBreakdown(logs);
+    const setsCompleted = completedLogs.reduce((sum, log) => sum + setCompletionFraction(log, sessionExercise.prescription), 0);
     const skipped = setsCompleted === 0;
     const completed = setsCompleted > 0 && setsCompleted >= expected * 0.6;
 
     const rpeValues = completedLogs
       .map((l) => l.actualRPE)
-      .filter((v): v is number => v !== undefined);
+      .filter((v): v is number => v !== undefined && Number.isFinite(v) && v >= 0 && v <= 10);
     const averageRPE =
       rpeValues.length > 0
         ? rpeValues.reduce((a, b) => a + b, 0) / rpeValues.length
@@ -149,12 +154,12 @@ function analyzeExerciseOutcomes(
 
     const targetRPE = sessionExercise.prescription.targetRPE;
     const exceededPrescription =
-      completed &&
+      setsCompleted === expected && !formBreakdown &&
       averageRPE !== undefined &&
       targetRPE !== undefined &&
       averageRPE <= targetRPE - 1.5;
     const failedPrescription =
-      skipped ||
+      formBreakdown || skipped ||
       setsCompleted < expected * 0.4 ||
       (averageRPE !== undefined && targetRPE !== undefined && averageRPE >= targetRPE + 1.5);
 
@@ -163,6 +168,9 @@ function analyzeExerciseOutcomes(
       exerciseId: sessionExercise.exercise.id,
       pattern: canonicalPattern(sessionExercise.exercise.movementPattern),
       category: sessionExercise.exercise.category,
+      preparation: isPreparationExercise(sessionExercise),
+      formBreakdown,
+      movementIssues,
       completed,
       skipped,
       setsCompleted,
@@ -177,51 +185,56 @@ function analyzeExerciseOutcomes(
   return outcomes;
 }
 
-export function calculateFatigue(input: FatigueInput): number {
-  let fatigue = input.previousFatigue;
-
-  const rpeLoad = input.averageRPE ?? 6;
-  const durationLoad = clamp(input.sessionDuration / 60, 0.4, 1.4);
-  const completionLoad = 1 - input.completionRate * 0.15;
-
-  let sessionLoad = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
-
+/** Existing session-load calibration, before rest-day decay or score clipping. */
+export function calculateSessionFatigueLoad(input: FatigueInput): number {
+  const rpeLoad = clamp(Number.isFinite(input.averageRPE) ? input.averageRPE! : 6, 0, 10);
+  const durationLoad = clamp(input.sessionDuration / 60, 0, 1.4);
+  const completionLoad = 0.85 * clamp(input.completionRate, 0, 1);
+  let added = (rpeLoad / 10) * 18 * durationLoad * completionLoad;
   for (const outcome of input.exerciseOutcomes) {
-    if (outcome.category === "power" || outcome.pattern === "sprint") {
-      sessionLoad += 2;
+    if (!outcome.skipped && !outcome.preparation && (outcome.category === "power" || outcome.pattern === "sprint")) {
+      added += 2 * clamp(outcome.setsCompleted / Math.max(1, outcome.setsExpected), 0, 1);
     }
   }
-
-  let added = sessionLoad;
   if (input.readinessStatus === "amber") added *= 1.1;
   if (input.readinessStatus === "red") added *= 0.75;
+  return added;
+}
 
-  fatigue = clamp(fatigue + added - FATIGUE_DECAY_PER_DAY, 0, MAX_SCORE);
-  return Math.round(fatigue * 10) / 10;
+export function calculateFatigue(input: FatigueInput): number {
+  // One day remains the legacy standalone default. Real completions supply elapsed time.
+  const elapsed = Number.isFinite(input.elapsedDays) ? Math.max(0, input.elapsedDays!) : 1;
+  const rested = Math.max(0, input.previousFatigue - FATIGUE_DECAY_PER_DAY * elapsed);
+  return Math.round(clamp(rested + calculateSessionFatigueLoad(input), 0, MAX_SCORE) * 10) / 10;
 }
 
 export function calculateRecovery(input: RecoveryInput): number {
-  let recovery = input.previousRecovery;
-
-  recovery += clamp((input.sleepHours - 6) * 4, -12, 12);
-  recovery += clamp((input.energy - 5) * 2, -10, 10);
-  recovery -= clamp((input.soreness - 4) * 2.5, 0, 15);
-  recovery -= clamp((input.stress - 5) * 2, 0, 12);
-  recovery -= input.sessionFatigueAdded * 0.45;
-  recovery -= clamp(input.painSeverity * 1.5, 0, 20);
-
-  return clamp(Math.round(recovery * 10) / 10, 0, MAX_SCORE);
+  // Recovery is an estimate of current condition, not a running sum of
+  // repeated check-in penalties. Retain the existing observation weights
+  // and neutral starting score, smoothing toward each new observation.
+  let observed = 65;
+  observed += clamp((input.sleepHours - 6) * 4, -12, 12);
+  observed += clamp((input.energy - 5) * 2, -10, 10);
+  observed -= clamp((input.soreness - 4) * 2.5, 0, 15);
+  observed -= clamp((input.stress - 5) * 2, 0, 12);
+  observed -= clamp(input.painSeverity * 1.5, 0, 20);
+  observed -= Math.max(0, input.sessionFatigueAdded) * 0.45;
+  const target = clamp(observed, 0, MAX_SCORE);
+  // Provisional smoothing coefficient; not a physiological measurement.
+  const previous = Number.isFinite(input.previousRecovery) ? clamp(input.previousRecovery, 0, MAX_SCORE) : 65;
+  return Math.round((previous * 0.7 + target * 0.3) * 10) / 10;
 }
 
 export function calculateProgression(input: ProgressionInput): ProgressionFlag[] {
   const flags: ProgressionFlag[] = [];
 
-  const exceeded = input.exerciseOutcomes.filter((o) => o.exceededPrescription);
-  if (exceeded.length >= 2 || (input.completionRate >= 0.85 && (input.averageRPE ?? 10) <= 7)) {
+  const exceeded = input.exerciseOutcomes.filter((o) => !o.preparation && !o.formBreakdown && o.exceededPrescription);
+  const strengthExceeded = exceeded.filter(o => o.category === "strength" || o.category === "accessory");
+  if (strengthExceeded.length >= 2) {
     flags.push({
       dimension: "strength",
       message: "Exceeded prescription comfortably — progression readiness increased.",
-      confidence: exceeded.length >= 2 ? 0.75 : 0.55,
+      confidence: 0.75,
     });
   }
 
@@ -237,7 +250,7 @@ export function calculateProgression(input: ProgressionInput): ProgressionFlag[]
     }
   }
 
-  if (input.adaptation.consecutiveStrongSessions >= 2 && input.completionRate >= 0.8) {
+  if (!input.exerciseOutcomes.some(o => !o.preparation && o.formBreakdown) && input.adaptation.consecutiveStrongSessions >= 2 && input.completionRate >= 0.8) {
     flags.push({
       dimension: "blueprint_progress",
       message: "Consistent strong sessions — blueprint progression under review.",
@@ -250,7 +263,11 @@ export function calculateProgression(input: ProgressionInput): ProgressionFlag[]
 
 export function calculateRegression(input: RegressionInput): RegressionFlag[] {
   const flags: RegressionFlag[] = [];
-  const failed = input.exerciseOutcomes.filter((o) => o.failedPrescription);
+  const failed = input.exerciseOutcomes.filter(o => !o.preparation && !o.skipped && o.failedPrescription);
+  for (const outcome of input.exerciseOutcomes.filter(o => !o.preparation && o.formBreakdown)) {
+    flags.push({ dimension: "movement_quality", pattern: outcome.pattern, exerciseId: outcome.exerciseId,
+      message: outcome.movementIssues?.length ? `Movement quality: ${outcome.movementIssues.map(issue => MOVEMENT_ISSUE_LABELS[issue]).join("; ")} — regress while preserving intent.` : "Form breakdown reported — repeat with control or choose a suitable regression.", severity: "moderate" });
+  }
 
   if (failed.length >= 2) {
     flags.push({
@@ -306,11 +323,18 @@ export function recommendBlueprintSwitch(
     const to = BLUEPRINT_DOWNGRADE_CHAIN[blueprintId];
     if (to && to !== blueprintId) {
       triggers.push("fatigue_downgrade");
-      reasons.push(
-        "Multiple weak sessions and elevated fatigue — temporary blueprint regression recommended."
-      );
+      const limitingFactors = [
+        ...(input.consecutiveWeakSessions >= 3 ? ["multiple weak sessions"] : []),
+        ...(adaptation.fatigue >= 75 ? ["elevated fatigue"] : []),
+        ...(unresolvedDebt >= 4 ? ["unresolved training debt"] : []),
+      ];
+      reasons.push(`Temporary blueprint regression recommended: ${limitingFactors.join(", ")}.`);
       return { shouldSwitch: true, from: blueprintId, to, triggers, reasons };
     }
+    // If already at the safest blueprint, maintain rather than upgrading
+    // despite fatigue, weak sessions or outstanding debt.
+    return { shouldSwitch: false, to: blueprintId, triggers: [],
+      reasons: ["Maintain current blueprint while recovery or training debt is addressed."] };
   }
 
   if (
@@ -416,32 +440,43 @@ function applyDimensionExposure(
 
   for (const outcome of outcomes) {
     if (outcome.skipped) continue;
+    if (outcome.formBreakdown) {
+      state.movementScores[outcome.pattern] = clamp((state.movementScores[outcome.pattern] ?? 50) - 3, MIN_SCORE, MAX_SCORE);
+      bumpDimension(state, "movement_quality", -1, false);
+      continue;
+    }
 
-    if (["strength", "accessory"].includes(outcome.category)) {
+    if (!outcome.preparation && ["strength", "accessory"].includes(outcome.category)) {
       bumpDimension(state, "strength", SLOW_DELTA, true);
       served.add("strength");
     }
-    if (outcome.category === "power" || JUMP_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && (outcome.category === "power" || JUMP_PATTERNS.includes(outcome.pattern))) {
       bumpDimension(state, "power", SLOW_DELTA, true);
-      bumpDimension(state, "jump_exposure", SLOW_DELTA, true);
       served.add("power");
+    }
+    if (!outcome.preparation && JUMP_PATTERNS.includes(outcome.pattern)) {
+      bumpDimension(state, "jump_exposure", SLOW_DELTA, true);
+      served.add("jump_exposure");
     }
     if (outcome.category === "mobility" || outcome.pattern === "mobility") {
       bumpDimension(state, "mobility", SLOW_DELTA, true);
       served.add("mobility");
     }
-    if (outcome.category === "conditioning" || outcome.pattern === "locomotion") {
+    if (!outcome.preparation && (outcome.category === "conditioning" || outcome.pattern === "locomotion")) {
       bumpDimension(state, "conditioning", SLOW_DELTA, true);
       served.add("conditioning");
     }
-    if (SPRINT_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && SPRINT_PATTERNS.includes(outcome.pattern)) {
       bumpDimension(state, "sprint_exposure", SLOW_DELTA, true);
+      served.add("sprint_exposure");
     }
-    if (POSTERIOR_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && POSTERIOR_PATTERNS.includes(outcome.pattern)) {
       bumpDimension(state, "posterior_chain", SLOW_DELTA, true);
+      served.add("posterior_chain");
     }
-    if (UNILATERAL_PATTERNS.includes(outcome.pattern)) {
+    if (!outcome.preparation && UNILATERAL_PATTERNS.includes(outcome.pattern)) {
       bumpDimension(state, "unilateral_capacity", SLOW_DELTA, true);
+      served.add("unilateral_capacity");
     }
 
     if (outcome.completed && !outcome.failedPrescription) {
@@ -463,7 +498,7 @@ function applyDimensionExposure(
     }
   }
 
-  if (completionRate >= 0.75) {
+  if (completionRate >= 0.75 && outcomes.some(o => !o.preparation && o.completed && !o.failedPrescription) && !outcomes.some(o => o.formBreakdown)) {
     bumpDimension(state, "joint_capacity", 1, true);
   }
 
@@ -508,30 +543,37 @@ export function calculateAdaptation(
   };
 
   const { summary } = input.result;
-  const readiness =
-    input.readinessAtSession ?? calculateReadiness(input.state);
+  const workSummary = summarizeMissionWork(input.result.session, input.result.setLogs);
+  const readinessStatus = input.readinessAtSession?.status ?? input.result.readinessStatus ?? calculateReadiness(input.state).status;
   const postState = input.postSessionState ?? input.state;
   const pain = maxPainSeverity(postState);
 
   applyDimensionExposure(updated, exerciseOutcomes, summary.completionRate);
 
-  const fatigueAdded = calculateFatigue({
-    sessionDuration: input.result.session.duration,
-    averageRPE: summary.averageRPE,
-    completionRate: summary.completionRate,
+  // Apply decay exactly once, based on elapsed time rather than session count.
+  // Use the last adaptation timestamp where available, otherwise valid history.
+  const completedAt = Date.parse(input.result.completedAt);
+  const adaptedAt = Date.parse(previous.lastAdaptedAt ?? "");
+  const historyDates = input.progress.sessionHistory.map(entry => Date.parse(entry.completedAt))
+    .filter(at => Number.isFinite(at) && at <= completedAt);
+  const lastCompleted = Number.isFinite(adaptedAt) && adaptedAt <= completedAt
+    ? adaptedAt : historyDates.length ? Math.max(...historyDates) : NaN;
+  const elapsedDays = Number.isFinite(lastCompleted) && Number.isFinite(completedAt)
+    ? Math.max(0, (completedAt - lastCompleted) / 86_400_000) : 1;
+  const delivered = summarizeDeliveredWork(input.result.session, input.result.setLogs);
+  const fatigueInput: FatigueInput = {
+    sessionDuration: delivered.estimatedCompletedMinutes,
+    averageRPE: delivered.timeWeightedRPE,
+    // Delivered minutes already account for missed work; do not discount twice.
+    completionRate: delivered.estimatedCompletedMinutes > 0 ? 1 : 0,
     exerciseOutcomes,
     previousFatigue: previous.fatigue,
-    readinessStatus: readiness.status,
-  }) - previous.fatigue;
-
-  updated.fatigue = calculateFatigue({
-    sessionDuration: input.result.session.duration,
-    averageRPE: summary.averageRPE,
-    completionRate: summary.completionRate,
-    exerciseOutcomes,
-    previousFatigue: previous.fatigue,
-    readinessStatus: readiness.status,
-  });
+    readinessStatus,
+    elapsedDays,
+  };
+  const sessionFatigueAdded = calculateSessionFatigueLoad(fatigueInput);
+  updated.fatigue = calculateFatigue(fatigueInput);
+  const fatigueAdded = updated.fatigue - previous.fatigue;
 
   updated.recovery = calculateRecovery({
     sleepHours: postState.sleepHours,
@@ -539,7 +581,7 @@ export function calculateAdaptation(
     stress: postState.stress,
     energy: postState.energy,
     previousRecovery: previous.recovery,
-    sessionFatigueAdded: Math.max(0, fatigueAdded),
+    sessionFatigueAdded,
     painSeverity: pain,
   });
 
@@ -555,12 +597,13 @@ export function calculateAdaptation(
     sessionsSinceExposure: 0,
   };
 
-  const progressionFlags = calculateProgression({
+  const allowProgression = !input.result.session.isDeloadSession && !input.result.session.isRecoverySession && readinessStatus === "green" && pain < 4 && !exerciseOutcomes.some(o => !o.preparation && o.formBreakdown);
+  const progressionFlags = allowProgression ? calculateProgression({
     exerciseOutcomes,
     adaptation: updated,
-    completionRate: summary.completionRate,
-    averageRPE: summary.averageRPE,
-  });
+    completionRate: workSummary.completionRate,
+    averageRPE: workSummary.averageRPE,
+  }) : [];
   const regressionFlags = calculateRegression({
     exerciseOutcomes,
     adaptation: updated,
@@ -572,7 +615,7 @@ export function calculateAdaptation(
   updated.progressionFlags = progressionFlags;
   updated.regressionFlags = regressionFlags;
 
-  if (summary.completionRate >= 0.75 && (summary.averageRPE ?? 10) <= 7.5) {
+  if (allowProgression && workSummary.completionRate >= 0.75 && (workSummary.averageRPE ?? 10) <= 7.5) {
     updated.consecutiveStrongSessions = previous.consecutiveStrongSessions + 1;
     updated.consecutiveWeakSessions = 0;
     updated.blueprintProgress = clamp(
@@ -580,7 +623,7 @@ export function calculateAdaptation(
       0,
       MAX_SCORE
     );
-  } else if (summary.completionRate < 0.5) {
+  } else if (!input.result.session.isDeloadSession && !input.result.session.isRecoverySession && workSummary.completionRate < 0.5) {
     updated.consecutiveWeakSessions = previous.consecutiveWeakSessions + 1;
     updated.consecutiveStrongSessions = 0;
     updated.blueprintProgress = clamp(previous.blueprintProgress - 2, 0, MAX_SCORE);
@@ -613,7 +656,7 @@ export function calculateAdaptation(
   if (skippedMobility) {
     bumpDimension(updated, "mobility", -5, false);
     bumpDimension(updated, "training_debt", -8, false);
-  } else if (summary.completionRate >= 0.7) {
+  } else if (workSummary.completionRate >= 0.7 && !exerciseOutcomes.some(o => !o.preparation && o.formBreakdown)) {
     bumpDimension(updated, "training_debt", 4, true);
   }
 
@@ -660,7 +703,7 @@ function buildNextSessionRecommendations(
     });
   }
 
-  if (blueprintRec.shouldSwitch && BLUEPRINT_UPGRADE_CHAIN[blueprintRec.from ?? blueprintRec.to]) {
+  if (blueprintRec.shouldSwitch && blueprintRec.triggers.includes("strength_prerequisite")) {
     recs.push({
       kind: "blueprint_progression",
       message: blueprintRec.reasons[0] ?? "Blueprint progression recommended.",
@@ -713,20 +756,21 @@ export function processCompletedSession(
   input: AdaptationSessionInput
 ): AdaptationOutcome {
   const { result, progress, athlete, state, blueprintId } = input;
-  const summary = result.summary ?? summarizeSession(result.session, result.setLogs);
-  const resultWithSummary = { ...result, summary };
+  const summary = summarizeSession(result.session, result.setLogs);
+  const workSummary = summarizeMissionWork(result.session, result.setLogs);
+  const resultWithSummary = { ...result, summary, missionSummary: workSummary };
 
   const objectivesUpdate = updateObjectivesAfterSession(
     progress.objectives,
     result.objectiveId,
-    summary
+    workSummary
   );
 
-  let trainingDebt = updateTrainingDebtAfterSession(
+  const trainingDebt = updateTrainingDebtAfterSession(
     progress.trainingDebt,
     progress.objectives,
     result.objectiveId,
-    summary
+    workSummary
   );
 
   const exercisePerformance = updateExercisePerformanceFromSession(
@@ -782,28 +826,33 @@ export function processCompletedSession(
 
   const messages = [...coachNotes];
 
-  if (
-    summary.completionRate >= 0.7 &&
-    summary.missedSets / Math.max(summary.totalSets, 1) < 0.35
-  ) {
-    messages.push("Training debt for this objective was cleared.");
-  } else if (summary.completionRate >= 0.4) {
-    messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
-  } else if (summary.completionRate < 0.4) {
-    messages.push("Incomplete work added to training debt.");
+  if (result.objectiveId !== "recovery-movement" && progress.objectives.some(o => o.id === result.objectiveId)) {
+    if (workSummary.completionRate >= 0.7 && workSummary.missedSets / Math.max(workSummary.totalSets, 1) < 0.35) {
+      if (progress.trainingDebt.some(d => !d.resolved && d.objectiveId === result.objectiveId)) {
+        messages.push("Training debt for this objective was cleared.");
+      }
+    } else if (workSummary.completionRate >= 0.4) {
+      messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
+    } else {
+      messages.push("Incomplete work added to training debt.");
+    }
   }
 
   if (summary.averageRPE !== undefined && summary.averageRPE >= 8.5) {
     messages.push(
       `Average RPE was ${summary.averageRPE} — we'll manage load carefully next session.`
     );
-  } else if (summary.averageRPE !== undefined && summary.averageRPE <= 6) {
+  } else if (summary.averageRPE !== undefined && summary.averageRPE <= 6 &&
+    !result.session.isDeloadSession && !result.session.isRecoverySession &&
+    resultWithSummary.readinessStatus === "green" && maxPainSeverity(input.postSessionState ?? state) < 4 &&
+    workSummary.completionRate === 1 && !exerciseOutcomes.some(o => !o.preparation && o.failedPrescription)) {
     messages.push(
       `Average RPE was ${summary.averageRPE} — load may increase where appropriate.`
     );
   }
 
   const updatedProgress: AthleteProgress = {
+    ...progress,
     objectives: objectivesUpdate.objectives,
     trainingDebt,
     sessionHistory: [resultWithSummary, ...progress.sessionHistory].slice(0, 50),

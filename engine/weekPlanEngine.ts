@@ -5,11 +5,13 @@ import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { Prescription } from "../types/prescription";
-import type { CompetitionTarget } from "../types/competition";
-import { DAY_LABELS, resolveCompetitionTarget } from "../types/competition";
+import type { CompetitionTarget, CompetitionPhase } from "../types/competition";
+import { DAY_LABELS, activeCompetitionTarget } from "../types/competition";
 import { buildWeeklyObjectivesFromGoals, sortObjectivesByPriority } from "./objectivePlanner";
+import { recordMissedScheduledSessions, activeMissedSessions } from "./missedSessionEvents";
+import { completedFoundationSessions } from "./foundationWeekProgress";
 import { buildSession } from "./sessionBuilder";
-import { buildDecision } from "./decisionEngine";
+import { buildDecision, buildScheduledDecision } from "./decisionEngine";
 import type { SessionBuildContext } from "../types/blockSession";
 import {
   explainMissionOrder,
@@ -20,7 +22,7 @@ import {
 } from "./weekMissionOrdering";
 import { recentPatternStressFromHistory } from "./recentExercises";
 import { buildRecoveryDayHint } from "./recoveryDaySession";
-import { calculateReadiness } from "./readiness";
+import { calculateReadiness, trainingRecoveryContext } from "./readiness";
 import { resolveSessionAdaptation } from "./sessionAdaptation";
 import {
   adjustScheduleForTrainingDays,
@@ -47,6 +49,8 @@ export type WeekPlanExercise = {
   prescription: string;
   sessionPhase?: string;
   isGold: boolean;
+  loadReason?: string;
+  replacementReason?: string;
   isStarter: boolean;
   isRamp: boolean;
 };
@@ -62,6 +66,7 @@ export type WeekPlanDay = {
   duration: number;
   exercises: WeekPlanExercise[];
   status: WeekPlanDayStatus;
+  competitionPhase?: CompetitionPhase;
   reasons: string[];
 };
 
@@ -115,21 +120,26 @@ function cloneObjective(objective: TrainingObjective): TrainingObjective {
   return { ...objective, status: "pending" };
 }
 
-function resolveBlockWeekCount(progress: AthleteProgress): number {
-  const comp = progress.onboarding?.competition;
+function resolveBlockWeekCount(progress: AthleteProgress, now: Date): number {
+  const comp = activeCompetitionTarget(progress.onboarding?.competition, now);
   if (comp && comp.weeksOut > 0) {
     return Math.min(MAX_BLOCK_WEEKS, Math.max(DEFAULT_BLOCK_WEEKS, comp.weeksOut + 1));
   }
   return DEFAULT_BLOCK_WEEKS;
 }
 
-function competitionForWeekOffset(
+// A future week's allocation is based on its first training date, not
+// the weekday on which the athlete happens to open the planner.
+function competitionForPlannedWeek(
   competition: CompetitionTarget | undefined,
-  weekOffset: number
+  weekStart: Date,
+  trainingDays: number[],
+  now: Date,
+  isCurrentWeek: boolean
 ): CompetitionTarget | undefined {
-  if (!competition?.date) return undefined;
-  const projectedNow = addWeeks(new Date(), weekOffset);
-  return resolveCompetitionTarget(competition.type, competition.date, projectedNow);
+  const firstTrainingDay = Math.min(...trainingDays.filter(d => Number.isInteger(d) && d >= 0 && d <= 6));
+  const evaluation = isCurrentWeek ? now : addDays(weekStart, Number.isFinite(firstTrainingDay) ? firstTrainingDay : 0);
+  return activeCompetitionTarget(competition, evaluation);
 }
 
 function refillWeeklyMissions(
@@ -184,6 +194,7 @@ type BuildWeekContext = {
   missionAssignments?: TrainingObjective[];
   totalBlockWeeks?: number;
   blockUsedExerciseIds?: Set<string>;
+  plannedSessionsBeforeWeek?: number;
 };
 
 function formatSessionFocus(focus: string[] | undefined, fallback?: string): string | null {
@@ -220,7 +231,9 @@ function buildPlannedDay({
   athlete,
   state,
   progress,
-  mission,
+  mission: scheduledMission,
+  foundationSessionsCompleted,
+  now,
   status,
   reasons = [],
   deprioritizeExerciseIds,
@@ -234,6 +247,8 @@ function buildPlannedDay({
   progress: AthleteProgress;
   mission: TrainingObjective;
   status: WeekPlanDayStatus;
+  foundationSessionsCompleted: number;
+  now: Date;
   reasons?: string[];
   deprioritizeExerciseIds?: Set<string>;
   buildContext?: SessionBuildContext;
@@ -241,12 +256,24 @@ function buildPlannedDay({
   trainingDayIndex: number;
   dayOfWeek: number;
 }): Omit<WeekPlanDay, "dayOfWeek" | "dayLabel"> & { usedExerciseIds: string[] } {
-  const decision = buildDecision({
+  const decisionInput = {
     athlete,
     state,
     objectives: progress.objectives,
     trainingDebt: progress.trainingDebt,
-  });
+    onboarding: progress.onboarding,
+    foundationSessionsCompleted,
+    sessionHistory: progress.sessionHistory,
+    evaluatedAt: now.toISOString(),
+  };
+  const decision = status === "today"
+    ? buildScheduledDecision({
+        ...decisionInput,
+        ...trainingRecoveryContext(state, progress, now),
+        scheduledObjective: scheduledMission,
+      })
+    : buildDecision(decisionInput);
+  const mission = status === "today" ? decision.chosenObjective : scheduledMission;
 
   const assignment = progress.weekSchedule?.assignments.find(
     (entry) => entry.dayOfWeek === dayOfWeek
@@ -254,6 +281,7 @@ function buildPlannedDay({
   const sessionAdaptation = resolveSessionAdaptation({
     sessionHistory: progress.sessionHistory,
     todayAssignment: assignment,
+    now,
   });
 
   const sessionBuildContext: SessionBuildContext = {
@@ -264,7 +292,7 @@ function buildPlannedDay({
       trainingDayIndex,
       dayOfWeek,
     },
-    competition: buildContext?.competition,
+    competition: activeCompetitionTarget(progress.onboarding?.competition, now),
     adaptation: sessionAdaptation.backToBack
       ? {
           backToBack: true,
@@ -279,9 +307,15 @@ function buildPlannedDay({
     athlete,
     state,
     mission,
+    readinessOverride: decision.readiness,
+    evaluatedAt: decisionInput.evaluatedAt,
+    objectives: progress.objectives,
+    persistedDebt: progress.trainingDebt,
+    missedSessions: activeMissedSessions(progress, now),
     exercisePerformance: progress.exercisePerformance,
     sessionHistory: progress.sessionHistory,
     onboarding: progress.onboarding,
+    foundationSessionsCompleted,
     learningProfile: progress.learning,
     excludeExerciseIds: deprioritizeExerciseIds,
     buildContext: sessionBuildContext,
@@ -299,6 +333,7 @@ function buildPlannedDay({
     duration: built.session.duration,
     exercises: toWeekPlanExercises(built.session.exercises),
     status,
+    competitionPhase: built.session.competitionPhase,
     reasons: [
       `Mission: ${mission.name}`,
       ...(sessionAdaptation.note ? [sessionAdaptation.note] : []),
@@ -323,7 +358,8 @@ function sortedObjectives(objectives: TrainingObjective[]): TrainingObjective[] 
 function formatPrescription(prescription: Prescription): string {
   if (prescription.duration) return prescription.duration;
   if (prescription.sets && prescription.reps) {
-    return `${prescription.sets} × ${prescription.reps}`;
+    const weight = prescription.targetWeight === undefined ? "" : ` · ${prescription.targetWeight} kg`;
+    return `${prescription.sets} × ${prescription.reps}${weight}`;
   }
   return "—";
 }
@@ -336,6 +372,8 @@ function toWeekPlanExercises(exercises: SessionExercise[]): WeekPlanExercise[] {
     prescription: formatPrescription(sessionExercise.prescription),
     sessionPhase: sessionExercise.sessionPhase,
     isGold: sessionExercise.coaching?.coachingTier === "gold",
+    loadReason: sessionExercise.prescription.loadReason,
+    replacementReason: sessionExercise.selectionReason.startsWith("Replaced ") ? sessionExercise.selectionReason : undefined,
     isStarter: !!sessionExercise.foundationSlot,
     isRamp: !!sessionExercise.rampSet,
   }));
@@ -404,9 +442,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
   const reasons: string[] = [];
   const weekEnd = endOfWeek(weekStart);
 
-  const competition = competitionForWeekOffset(
-    progress.onboarding?.competition,
-    weekOffset
+  const competition = competitionForPlannedWeek(
+    progress.onboarding?.competition, weekStart, trainingDays, now, isCurrentWeek
   );
 
   const sourceObjectives =
@@ -430,7 +467,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
   const weekUsedExerciseIds = new Set<string>(ctx.blockUsedExerciseIds ?? []);
   let weekPatternStress: WeekPatternStress = recentPatternStressFromHistory(
     progress.sessionHistory,
-    { maxSessions: 3 }
+    { maxSessions: 3, now }
   );
 
   const missionByDay = resolveWeekMissionAssignments({
@@ -443,6 +480,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
     readinessScore: calculateReadiness(state).score,
   });
 
+  let foundationSessionsCompleted = completedFoundationSessions(progress.sessionHistory, now.toISOString()) + (ctx.plannedSessionsBeforeWeek ?? 0);
   const days: WeekPlanDay[] = DAY_LABELS.map((dayLabel, dayOfWeek) => {
     const isTrainingDay = trainingDays.includes(dayOfWeek);
 
@@ -491,6 +529,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
           duration: historyEntry.session.duration ?? 0,
           exercises,
           status: "completed" as const,
+          competitionPhase: historyEntry.session.competitionPhase,
           reasons: [],
         };
       }
@@ -527,6 +566,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
             : "scheduled";
 
       const planned = buildPlannedDay({
+        foundationSessionsCompleted,
+        now: status === "today" ? now : addDays(weekStart, dayOfWeek),
         athlete,
         state,
         progress,
@@ -548,12 +589,13 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
         dayOfWeek,
       });
 
+      if (status !== "skipped" && planned.exercises.some(e => e.isStarter && !e.isRamp)) foundationSessionsCompleted++;
       for (const id of planned.usedExerciseIds) {
         weekUsedExerciseIds.add(id);
       }
       weekPatternStress = mergePatternStress(
         weekPatternStress,
-        patternStressForMission(mission)
+        patternStressForMission(planned.mission ?? mission)
       );
 
       const { usedExerciseIds: _used, ...dayPlan } = planned;
@@ -580,6 +622,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
     projectedMissionIndex += 1;
     const projectedDayIndex = trainingDays.indexOf(dayOfWeek);
     const planned = buildPlannedDay({
+      foundationSessionsCompleted,
+      now: addDays(weekStart, dayOfWeek),
       athlete,
       state,
       progress,
@@ -602,6 +646,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
       dayOfWeek,
     });
 
+    if (planned.exercises.some(e => e.isStarter && !e.isRamp)) foundationSessionsCompleted++;
     for (const id of planned.usedExerciseIds) {
       weekUsedExerciseIds.add(id);
     }
@@ -649,10 +694,10 @@ export function buildTrainingBlockPlan({
   progress: AthleteProgress;
   now?: Date;
 }): TrainingBlockPlan {
-  const totalWeeks = resolveBlockWeekCount(progress);
+  const totalWeeks = resolveBlockWeekCount(progress, now);
   const currentWeekStart = startOfWeek(now);
   const blockReasons: string[] = [];
-  let blockUsedExerciseIds = new Set<string>();
+  const blockUsedExerciseIds = new Set<string>();
 
   const currentWeek = buildWeekPlanFromContext({
     athlete,
@@ -685,14 +730,24 @@ export function buildTrainingBlockPlan({
     (objective) => !assignedIds.has(objective.id)
   );
 
+  let plannedSessionsBeforeWeek = currentWeek.days.filter(day =>
+    (day.status === "today" || day.status === "scheduled") && day.exercises.some(e => e.isStarter && !e.isRamp)
+  ).length;
   const sessionsPerWeek = athlete.trainingDays.length;
+  let previousPhase = activeCompetitionTarget(progress.onboarding?.competition, now)?.phase;
 
   for (let offset = 1; offset < totalWeeks; offset += 1) {
     const weekStart = addWeeks(currentWeekStart, offset);
-    const competition = competitionForWeekOffset(
-      progress.onboarding?.competition,
-      offset
+    const competition = competitionForPlannedWeek(
+      progress.onboarding?.competition, weekStart, athlete.trainingDays, now, false
     );
+    // The queue is a preview, not persisted objective debt. Refill on a
+    // phase transition so obsolete competition priorities cannot leak into
+    // the next phase or ordinary post-event training.
+    if (competition?.phase !== previousPhase) {
+      missionQueue = refillWeeklyMissions(athlete, competition);
+    }
+    previousPhase = competition?.phase;
 
     const pulled = pullMissions(missionQueue, sessionsPerWeek, () =>
       refillWeeklyMissions(athlete, competition)
@@ -709,6 +764,7 @@ export function buildTrainingBlockPlan({
       isCurrentWeek: false,
       now,
       missionAssignments: pulled.missions,
+      plannedSessionsBeforeWeek,
       totalBlockWeeks: totalWeeks,
       blockUsedExerciseIds,
     });
@@ -719,10 +775,11 @@ export function buildTrainingBlockPlan({
       }
     }
 
+    plannedSessionsBeforeWeek += weekPlan.days.filter(day => day.status === "projected" && day.exercises.some(e => e.isStarter && !e.isRamp)).length;
     weeks.push(weekPlan);
   }
 
-  const competition = progress.onboarding?.competition;
+  const competition = activeCompetitionTarget(progress.onboarding?.competition, now);
   if (competition) {
     blockReasons.push(
       `Training block runs ${totalWeeks} weeks toward ${competition.label} on ${new Date(competition.date).toLocaleDateString("en-GB", { month: "short", day: "numeric", year: "numeric" })}.`
@@ -753,6 +810,7 @@ export function applyTrainingDayChange(
   options?: { state?: AthleteState; now?: Date }
 ): { athlete: Athlete; progress: AthleteProgress; reasons: string[] } {
   const sorted = [...new Set(newTrainingDays)].sort((a, b) => a - b);
+  progress = recordMissedScheduledSessions(progress, options?.now ?? new Date());
   const adjustment = adjustScheduleForTrainingDays({
     athlete,
     progress,

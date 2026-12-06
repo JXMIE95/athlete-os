@@ -13,15 +13,15 @@ import {
   buildExerciseDeprioritizeSet,
   resolveExerciseMemoryPolicy,
 } from "./recentExercises";
+import { activeCompetitionTarget } from "../types/competition";
 import type { SessionBuildContext } from "../types/blockSession";
 import type { MovementPriorityRank } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
 import type { WeekPatternStress } from "./weekMissionOrdering";
-import { findExercises } from "./exerciseSearch";
-import { calculateReadiness } from "./readiness";
+import { calculateReadiness, resolveDeloadReadiness } from "./readiness";
 import { prescribeSession } from "./prescriptionEngine";
-import { buildPainActivationBlock } from "./painAdaptation";
-import { selectBlueprint, buildBlueprintDecisionInput } from "./blueprintEngine";
+import { buildPainActivationBlock, painContraindications } from "./painAdaptation";
+import { selectTrainingBlueprint } from "./blueprintEngine";
 import { getRankedRequirementsForAthlete } from "./movementEngine";
 import {
   deriveExerciseSelectionLimits,
@@ -34,6 +34,7 @@ import type { PrescriptionSlot } from "../types/prescription";
 import {
   estimateSessionMinutes,
   fillSessionToTimeBudget,
+  fitSessionToTimeBudget,
 } from "./sessionDensity";
 import {
   calculateTrainingDebt,
@@ -43,15 +44,16 @@ import {
   debtFillerPriorities,
 } from "./trainingDebtEngine";
 import type { SessionComponent } from "../types/sessionBlueprint";
-import {
-  buildFoundationWeekSession,
-  shouldUseFoundationWeek,
-} from "./foundationWeekSession";
+import { buildFoundationWeekSession } from "./foundationWeekSession";
+import { shouldUseFoundationWeek, completedFoundationSessions } from "./foundationWeekProgress";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleSessionExercises } from "./sessionAssembly";
+import { returningAfterMissedSession } from "./missedSessionEvents";
+import { buildRecoveryDaySession } from "./recoveryDaySession";
 
 type BuildSessionInput = {
+  evaluatedAt?: string;
   athlete: Athlete;
   state: AthleteState;
   mission: TrainingObjective;
@@ -61,10 +63,12 @@ type BuildSessionInput = {
   missedSessions?: MissedSessionRecord[];
   persistedDebt?: TrainingDebt[];
   onboarding?: AthleteOnboardingSnapshot;
+  foundationSessionsCompleted?: number;
   excludeExerciseIds?: Set<string>;
   buildContext?: SessionBuildContext;
   patternStress?: WeekPatternStress;
   learningProfile?: AthleteLearningProfile;
+  readinessOverride?: ReturnType<typeof calculateReadiness>;
 };
 
 function applyPatternStressToMovementPriorities(
@@ -98,6 +102,7 @@ function buildEmergencySession({
   missionIntent,
   exercisePerformance,
   limits,
+  competitionPhase,
 }: {
   athlete: Athlete;
   state: AthleteState;
@@ -107,38 +112,29 @@ function buildEmergencySession({
   missionIntent: TrainingIntent;
   exercisePerformance: Record<string, ExercisePerformanceRecord>;
   limits: ReturnType<typeof deriveExerciseSelectionLimits>;
+  competitionPhase?: import("../types/competition").CompetitionPhase;
 }): SessionExercise[] {
-  const fallbackRequirements: MovementRequirement[] = [
-    {
-      id: "fallback-push",
-      pattern: "push",
-      qualities: ["strength"],
-      intent: missionIntent,
-      priority: "required",
-      rationale: "Emergency push fallback",
-    },
-    {
-      id: "fallback-pull",
-      pattern: "pull",
-      qualities: ["strength"],
-      intent: missionIntent,
-      priority: "required",
-      rationale: "Emergency pull fallback",
-    },
-    {
-      id: "fallback-mobility",
-      pattern: "mobility",
-      qualities: ["mobility"],
-      intent: "improve_mobility",
-      priority: "required",
-      rationale: "Emergency mobility fallback",
-    },
-  ];
+  // Try the original mission's patterns at the existing safety ceiling.
+  // Do not silently prescribe upper-body work for a failed aerobic/lower mission.
+  const missionPatterns: Partial<Record<TrainingIntent, Array<{pattern: MovementRequirement["pattern"]; quality: MovementRequirement["qualities"][number]; category: import("../types/exercise").ExerciseCategory}>>> = {
+    develop_lower_force: [{ pattern: "squat", quality: "strength", category: "strength" }, { pattern: "hinge", quality: "strength", category: "strength" }],
+    develop_upper_force: [{ pattern: "push", quality: "strength", category: "strength" }, { pattern: "pull", quality: "strength", category: "strength" }],
+    develop_power: [{ pattern: "jump", quality: "power", category: "power" }, { pattern: "throw", quality: "power", category: "power" }],
+    develop_capacity: [{ pattern: "locomotion", quality: "endurance", category: "conditioning" }],
+    improve_mobility: [{ pattern: "mobility", quality: "mobility", category: "mobility" }],
+    restore_recovery: [{ pattern: "mobility", quality: "mobility", category: "mobility" }],
+  };
+  const patterns = readiness.status === "red" && !["develop_capacity", "improve_mobility", "restore_recovery"].includes(missionIntent) ? [] : missionPatterns[missionIntent] ?? [];
+  const fallbackRequirements = patterns.map(({ pattern, quality, category }) => ({
+    requirement: { id: "fallback-" + pattern, pattern, qualities: [quality], intent: missionIntent,
+      priority: "required" as const, componentKind: category === "strength" ? "strength" as const : category === "power" ? "power" as const : category === "conditioning" ? "conditioning" as const : "mobility" as const, rationale: "Mission-specific fallback" },
+    category,
+  }));
 
   const usedIds = new Set<string>();
   const slots: PrescriptionSlot[] = [];
 
-  for (const requirement of fallbackRequirements) {
+  for (const { requirement, category } of fallbackRequirements) {
     const selection = selectExerciseForRequirement(requirement, {
       athlete,
       state,
@@ -148,23 +144,11 @@ function buildEmergencySession({
       maxJointStress: limits.maxJointStress,
       maxDifficulty: limits.maxDifficulty,
       excludeExerciseIds: usedIds,
-    });
+      preventProgression: competitionPhase === "taper",
+      excludeContraindications: [...painContraindications(state), ...athlete.injuries.map(injury => injury.area as import("../types/exercise").Contraindication)],
+    }, { category });
 
-    if (!selection.exercise) {
-      const legacy = findExercises({
-        movementPattern: requirement.pattern,
-        availableEquipment: athlete.equipmentAccess,
-      })[0];
-      if (!legacy || usedIds.has(legacy.id)) continue;
-
-      usedIds.add(legacy.id);
-      slots.push({
-        exercise: legacy,
-        requirement,
-        selectionReason: "Emergency legacy exercise fallback.",
-      });
-      continue;
-    }
+    if (!selection.exercise) continue;
 
     usedIds.add(selection.exercise.id);
     slots.push({
@@ -184,6 +168,7 @@ function buildEmergencySession({
     mission,
     slots,
     exercisePerformance,
+    competitionPhase,
   }).exercises;
 }
 
@@ -200,6 +185,7 @@ function sortComponentsByDebtPriority(
 }
 
 export function buildSession({
+  evaluatedAt,
   athlete,
   state,
   mission,
@@ -209,11 +195,18 @@ export function buildSession({
   missedSessions = [],
   persistedDebt = [],
   onboarding,
+  foundationSessionsCompleted = completedFoundationSessions(sessionHistory, evaluatedAt),
   excludeExerciseIds: extraExcludeIds,
   buildContext,
   patternStress = {},
   learningProfile,
+  readinessOverride,
 }: BuildSessionInput): BuiltSession {
+  const evaluation = evaluatedAt ? new Date(evaluatedAt) : new Date();
+  const now = Number.isFinite(evaluation.getTime()) ? evaluation : new Date();
+  const competition = activeCompetitionTarget(buildContext?.competition ?? onboarding?.competition, now);
+  buildContext = { ...buildContext, competition };
+  const taper = competition?.phase === "taper";
   const baseBlueprint = getBlueprintForMission(mission.id);
   const resolvedBlueprint = resolveSessionBlueprint(
     athlete,
@@ -222,22 +215,25 @@ export function buildSession({
     buildContext
   );
   const sessionBlueprint = resolvedBlueprint.blueprint;
-  const readiness = calculateReadiness(state);
-  const blueprintAssignment = selectBlueprint(
-    buildBlueprintDecisionInput(athlete, state)
+  const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt);
+  if (mission.id === "recovery-movement") {
+    const recovery = buildRecoveryDaySession({ athlete, state, sessionHistory, readiness, evaluatedAt });
+    return { ...recovery, session: { ...recovery.session, isDeloadSession: readiness.deloadRequired === true || taper, competitionPhase: competition?.phase } };
+  }
+  const blueprintAssignment = selectTrainingBlueprint(
+    athlete, state, readiness.status, onboarding, foundationSessionsCompleted
   );
+  const foundationWeekActive = shouldUseFoundationWeek(onboarding, foundationSessionsCompleted);
 
-  const foundationBlueprintId =
-    onboarding?.blueprintId ?? blueprintAssignment.blueprintId;
-
-  if (onboarding && shouldUseFoundationWeek(onboarding, sessionHistory.length)) {
+  if (onboarding && foundationWeekActive && readiness.status !== "red" && !readiness.deloadRequired && !taper) {
     const foundationSession = buildFoundationWeekSession({
       athlete,
       state,
       mission,
       onboarding,
-      sessionsCompleted: sessionHistory.length,
-      blueprintId: foundationBlueprintId,
+      readinessOverride: readiness,
+      sessionsCompleted: foundationSessionsCompleted,
+      blueprintId: blueprintAssignment.blueprintId,
       exercisePerformance,
     });
 
@@ -246,6 +242,7 @@ export function buildSession({
         session: foundationSession.session,
         reasons: [
           ...foundationSession.reasons,
+          ...blueprintAssignment.reasons,
           "Foundation Week path — gold-standard starter exercises pinned.",
         ],
       };
@@ -255,6 +252,7 @@ export function buildSession({
   const baseMovementPriorities = getRankedRequirementsForAthlete(athlete, state, {
     missionIntent: sessionBlueprint.mission,
     blueprintId: blueprintAssignment.blueprintId,
+    readiness: readiness.status,
   });
 
   const debtSnapshot = calculateTrainingDebt({
@@ -267,6 +265,7 @@ export function buildSession({
     currentMissionId: mission.id,
     history: {
       completedSessions: sessionHistory,
+      evaluatedAt,
       missedSessions,
       persistedDebt,
     },
@@ -288,7 +287,8 @@ export function buildSession({
   });
 
   const limits = deriveExerciseSelectionLimits(athlete, state, {
-    foundationWeekActive: onboarding?.foundationWeekActive ?? false,
+    readinessOverride: readiness,
+    foundationWeekActive,
   });
 
   const reasons: string[] = [
@@ -300,6 +300,9 @@ export function buildSession({
     ...explainTrainingDebt(debtSnapshot),
     ...missionDebt.reasons,
   ];
+
+  if (taper) reasons.push("Competition taper — reduced working volume, no load progression or extra filler. Readiness and pain restrictions remain in force.");
+  if (readiness.deloadRequired) reasons.push("Deload — supplementary volume reduced, no load progression; normal safety limits remain in force.");
 
   if (blueprintAssignment.downgradedFrom) {
     reasons.push(
@@ -319,7 +322,7 @@ export function buildSession({
     reasons.push(`Movement priorities today: ${topPatterns}.`);
   }
 
-  if (onboarding?.foundationWeekActive) {
+  if (foundationWeekActive) {
     const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
     for (const requirement of movementPriorities) {
       if (
@@ -334,10 +337,21 @@ export function buildSession({
     );
   }
 
-  const activation = buildPainActivationBlock({ state, athlete });
+  const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
-  const coreComponents = sessionBlueprint.components.filter((c) => !c.filler);
+  const missedReturn = returningAfterMissedSession(missedSessions, sessionHistory, evaluatedAt && Number.isFinite(Date.parse(evaluatedAt)) ? new Date(evaluatedAt) : new Date());
+  if (missedReturn) reasons.push("Returning after missed training — preserve primary work and omit low-priority accessories and filler.");
+  const recoveryMission = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(mission.intent);
+  const coreComponents = sessionBlueprint.components.filter(c => {
+    if (c.filler || (readiness.deloadRequired && c.optional)) return false;
+    // Keep the programmed core, carry and main strength/power patterns unless optional.
+    if (missedReturn && (c.kind === "accessory" || (c.optional && ["core", "carry", "single_leg", "posterior_chain"].includes(c.kind)))) return false;
+    // A recovery deload must not become a full-strength accessory circuit.
+    if (readiness.deloadRequired && recoveryMission &&
+        !["warmup", "mobility", "conditioning"].includes(c.kind)) return false;
+    return true;
+  });
   let fillerComponents = sessionBlueprint.components.filter((c) => c.filler);
 
   const fillerPriority = debtFillerPriorities(debtSnapshot, readiness);
@@ -352,7 +366,9 @@ export function buildSession({
     buildContext?.blockContext?.weekInBlock ?? 1
   );
   const adaptation = buildContext?.adaptation;
+  const evaluatedTime = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
   const deprioritizeExerciseIds = buildExerciseDeprioritizeSet(sessionHistory, {
+    now: Number.isFinite(evaluatedTime) ? new Date(evaluatedTime) : undefined,
     sameWeekOnly: memoryPolicy.sameWeekOnly,
     withinDays: memoryPolicy.withinDays,
     maxSessions: adaptation?.backToBack ? 2 : memoryPolicy.maxSessions,
@@ -408,6 +424,7 @@ export function buildSession({
     deprioritizeExerciseIds,
     excludeExerciseIds,
     learningProfile,
+    preventProgression: taper,
   };
 
   const coreSelection = selectExercisesForBlueprint({
@@ -433,7 +450,7 @@ export function buildSession({
 
   if (exercises.length === 0) {
     reasons.push(
-      "Movement requirements produced no exercises — applying emergency push/pull/mobility fallback."
+      "Movement requirements produced no exercises — trying mission-specific safe alternatives."
     );
     exercises = buildEmergencySession({
       athlete,
@@ -444,6 +461,7 @@ export function buildSession({
       missionIntent: sessionBlueprint.mission,
       exercisePerformance,
       limits,
+      competitionPhase: competition?.phase,
     });
   }
 
@@ -452,7 +470,7 @@ export function buildSession({
 
   if (
     estimated < targetMinutes &&
-    readiness.status !== "red" &&
+    readiness.status !== "red" && !readiness.deloadRequired && !missedReturn && !taper &&
     state.availableMinutes >= 45
   ) {
     const fillerSelection = selectExercisesForBlueprint({
@@ -483,14 +501,15 @@ export function buildSession({
       for (const entry of fillerPrescription.exercises) {
         if (estimated >= targetMinutes) break;
         if (usedIds.has(entry.exercise.id)) continue;
-        exercises.push(entry);
+        if (estimated + (entry.prescription.estimatedMinutes ?? 5) > state.availableMinutes) continue;
+        exercises.push({ ...entry, slotPriority: "filler" });
         usedIds.add(entry.exercise.id);
         estimated += entry.prescription.estimatedMinutes ?? 5;
       }
     }
   }
 
-  const density = fillSessionToTimeBudget({
+  const density = missedReturn || taper ? { exercises, reasons: [] } : fillSessionToTimeBudget({
     exercises,
     state,
     athlete,
@@ -526,10 +545,10 @@ export function buildSession({
   exercises = enrichSessionExercises(assembled.exercises);
   reasons.push(...assembled.reasons);
 
-  const sessionMinutes = Math.min(
-    state.availableMinutes,
-    estimateSessionMinutes(exercises)
-  );
+  const fitted = fitSessionToTimeBudget(exercises, state.availableMinutes);
+  exercises = fitted.exercises;
+  reasons.push(...fitted.reasons);
+  const sessionMinutes = estimateSessionMinutes(exercises);
 
   reasons.push(
     `Session built for ${state.availableMinutes} available minutes.`,
@@ -549,6 +568,8 @@ export function buildSession({
       title: `${athlete.name}'s ${sessionBlueprint.name}`,
       mission: `Today we are focusing on ${mission.name}.`,
       duration: sessionMinutes,
+      isDeloadSession: readiness.deloadRequired === true || taper,
+      competitionPhase: competition?.phase,
       focus: [mission.name, sessionBlueprint.name, "coach-built"],
       exercises,
       sessionIntro: assembled.sessionIntro,

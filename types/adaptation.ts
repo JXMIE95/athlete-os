@@ -1,5 +1,5 @@
 import type { Athlete } from "./athlete";
-import type { BlueprintId, MovementPattern } from "./movement";
+import type { BlueprintId, MovementPattern, MovementQualityDimension } from "./movement";
 import type { AthleteState } from "./state";
 import type { AthleteProgress } from "./athleteProgress";
 import type { CompletedSessionResult } from "./sessionResult";
@@ -102,6 +102,9 @@ export type SessionExerciseOutcome = {
   exerciseId: string;
   pattern: MovementPattern;
   category: string;
+  preparation?: boolean;
+  formBreakdown?: boolean;
+  movementIssues?: MovementQualityDimension[];
   completed: boolean;
   skipped: boolean;
   setsCompleted: number;
@@ -166,6 +169,7 @@ export type FatigueInput = {
   completionRate: number;
   exerciseOutcomes: SessionExerciseOutcome[];
   previousFatigue: number;
+  elapsedDays?: number;
   readinessStatus: "green" | "amber" | "red";
 };
 

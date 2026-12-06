@@ -111,11 +111,12 @@ export function SetCard({
         <p className="label">Target</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {durationBlock ? (
-            <span className="pill text-sm">{prescription.duration}</span>
+            <><span className="pill text-sm">{prescription.duration}</span>{prescription.targetRPE !== undefined && <span className="pill text-sm">RPE {prescription.targetRPE}</span>}</>
           ) : (
             <>
+              {prescription.duration && <span className="pill text-sm">{prescription.duration} per set</span>}
               {prescription.reps && (
-                <span className="pill text-sm">{prescription.reps} reps</span>
+                <span className="pill text-sm">{prescription.reps}{/^\d+(?:[-–]\d+)?$/.test(prescription.reps) ? " reps" : ""}</span>
               )}
               {prescription.targetWeight !== undefined && (
                 <span className="pill text-sm">
@@ -141,8 +142,15 @@ export function SetCard({
         )}
       </div>
 
-      <SetLogForm
+      {completedSets.some(log => log.movementIssues?.includes("pain_free")) && (
+        <div role="alert" className="rounded-xl border border-amber-500/40 p-3 text-sm text-amber-300">
+          Pain was reported on an earlier set. Do not continue through sharp, worsening or persistent pain. Mark remaining sets missed if you need to stop this exercise.
+        </div>
+      )}
+
+      <SetLogForm key={`${sessionExercise.id}-${setNumber}`}
         setNumber={setNumber}
+        initialLog={completedSets.find(log => log.setNumber === setNumber)}
         prescription={prescription}
         isFinal={isFinal}
         onLog={onLogSet}

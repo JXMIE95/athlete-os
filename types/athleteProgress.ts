@@ -1,5 +1,5 @@
 import type { TrainingObjective } from "./objectives";
-import type { TrainingDebt } from "./trainingDebt";
+import type { TrainingDebt, MissedSessionRecord } from "./trainingDebt";
 import type {
   CompletedSessionResult,
   ExercisePerformanceRecord,
@@ -20,7 +20,16 @@ export type AthleteOnboardingSnapshot = {
   competition?: CompetitionTarget;
 };
 
+/** Actual submitted check-ins only; no raw recovery questionnaire is retained here. */
+export type DailyReadinessObservation = {
+  day: string;
+  recordedAt: string;
+  score: number;
+  status: "green" | "amber" | "red";
+};
+
 export type AthleteProgress = {
+  dailyReadinessHistory?: DailyReadinessObservation[];
   objectives: TrainingObjective[];
   trainingDebt: TrainingDebt[];
   sessionHistory: CompletedSessionResult[];
@@ -30,4 +39,7 @@ export type AthleteProgress = {
   onboarding?: AthleteOnboardingSnapshot;
   /** Day→mission assignments for the current calendar week (updated on schedule changes). */
   weekSchedule?: WeekSchedule;
+  objectiveWeekStart?: string;
+  /** Explicit dated missed-session events; optional for existing saved progress. */
+  missedSessions?: MissedSessionRecord[];
 };

@@ -2,6 +2,7 @@
 
 type NavigationButtonsProps = {
   canGoPrevious: boolean;
+  canSwap?: boolean;
   showOverview: boolean;
   onPrevious: () => void;
   onRegress: () => void;
@@ -12,6 +13,7 @@ type NavigationButtonsProps = {
 
 export function NavigationButtons({
   canGoPrevious,
+  canSwap = true,
   showOverview,
   onPrevious,
   onRegress,
@@ -46,21 +48,24 @@ export function NavigationButtons({
         <button
           type="button"
           onClick={onRegress}
-          className="text-neutral-500 transition hover:text-neutral-300"
+          disabled={!canSwap}
+          className="text-neutral-500 transition hover:text-neutral-300 disabled:opacity-30"
         >
           Too hard
         </button>
         <button
           type="button"
           onClick={onProgress}
-          className="text-neutral-500 transition hover:text-neutral-300"
+          disabled={!canSwap}
+          className="text-neutral-500 transition hover:text-neutral-300 disabled:opacity-30"
         >
           Too easy
         </button>
         <button
           type="button"
           onClick={onDislike}
-          className="text-neutral-500 transition hover:text-neutral-300"
+          disabled={!canSwap}
+          className="text-neutral-500 transition hover:text-neutral-300 disabled:opacity-30"
         >
           Swap exercise
         </button>

@@ -1,5 +1,6 @@
 import type { CompletedSessionResult } from "../types/sessionResult";
 import type { MovementPattern } from "../types/movement";
+import { getSetCount, isPreparationExercise, setCompletionFraction } from "../lib/sessionSets";
 import { canonicalPattern } from "../types/movement";
 
 function startOfWeek(date: Date): Date {
@@ -30,26 +31,18 @@ export function recentExerciseIdsFromHistory(
   const now = options?.now ?? new Date();
   const weekStart = startOfWeek(now);
   const ids = new Set<string>();
-  const sorted = [...sessionHistory].sort(
-    (a, b) =>
-      new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
-  );
+  const sorted = sessionHistory.filter(entry => {
+    const at = Date.parse(entry.completedAt);
+    return Number.isFinite(at) && at <= now.getTime() &&
+      (!options?.sameWeekOnly || at >= weekStart.getTime()) &&
+      (options?.withinDays === undefined || now.getTime() - at <= options.withinDays * 86_400_000);
+  }).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
 
   const limited = options?.maxSessions
     ? sorted.slice(0, options.maxSessions)
     : sorted;
 
   for (const entry of limited) {
-    const completed = new Date(entry.completedAt);
-
-    if (options?.sameWeekOnly && completed < weekStart) continue;
-
-    if (options?.withinDays !== undefined) {
-      const ms =
-        now.getTime() - completed.getTime();
-      if (ms > options.withinDays * 24 * 60 * 60 * 1000) continue;
-    }
-
     for (const id of exerciseIdsFromSession([entry])) {
       ids.add(id);
     }
@@ -95,10 +88,14 @@ export function buildExerciseDeprioritizeSet(
 
 export function recentPatternStressFromHistory(
   sessionHistory: CompletedSessionResult[],
-  options?: { maxSessions?: number }
+  options?: { maxSessions?: number; now?: Date }
 ): Partial<Record<MovementPattern, number>> {
   const stress: Partial<Record<MovementPattern, number>> = {};
-  const sorted = [...sessionHistory].sort(
+  const now = options?.now ?? new Date();
+  const sorted = sessionHistory.filter(entry => {
+    const at = Date.parse(entry.completedAt);
+    return Number.isFinite(at) && at <= now.getTime() && !entry.session.isRecoverySession && entry.objectiveId !== "recovery-movement";
+  }).sort(
     (a, b) =>
       new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
   );
@@ -108,8 +105,13 @@ export function recentPatternStressFromHistory(
 
   for (const entry of limited) {
     for (const item of entry.session.exercises) {
+      if (isPreparationExercise(item)) continue;
+      const expected = getSetCount(item.prescription);
+      const completed = new Map((entry.setLogs[item.id] ?? []).filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected).map(log => [log.setNumber, log]));
+      const fraction = [...completed.values()].reduce((sum, log) => sum + setCompletionFraction(log, item.prescription), 0) / expected;
+      if (fraction <= 0) continue;
       const pattern = canonicalPattern(item.exercise.movementPattern);
-      stress[pattern] = (stress[pattern] ?? 0) + 1;
+      stress[pattern] = (stress[pattern] ?? 0) + fraction;
     }
   }
 

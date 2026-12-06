@@ -15,15 +15,20 @@ describe("sessionAdaptation", () => {
       trainedRecently(
         [
           {
+            id: "lower-force-result",
+            objectiveName: "Lower Force",
+            setLogs: {},
+            summary: { totalSets: 1, completedSets: 1, missedSets: 0, completionRate: 1 },
             objectiveId: "lower-force",
             completedAt: yesterday.toISOString(),
             session: {
+              id: "lower-force", week: 1, day: yesterday.getDay(), focus: ["strength"],
               title: "Lower",
               mission: "Lower",
               duration: 60,
               exercises: [],
             },
-            readinessScore: 80,
+            readinessStatus: "green",
           },
         ],
         now

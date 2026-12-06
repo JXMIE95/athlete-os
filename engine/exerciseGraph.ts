@@ -258,6 +258,11 @@ export function graphJointStressOk(
   return true;
 }
 
+/** M070: the movement-level ceiling is independent of per-joint check-in limits. */
+export function graphMeetsRequirementStress(graph: ExerciseGraphNode, ceiling?: JointStress): boolean {
+  return ceiling === undefined || Object.values(graph.jointStress).every(stress => stressValue(stress) <= stressValue(ceiling));
+}
+
 export function graphHasContraindication(
   graph: ExerciseGraphNode,
   excluded?: Contraindication[]
@@ -332,6 +337,12 @@ export function exerciseFulfillsMovementRequirement(
   if (!graphPatternMatches(graph, requirement.pattern)) {
     return { fits: false, score: 0, reasons: ["pattern mismatch"] };
   }
+  if (requirement.maxProgressionLevel !== undefined && graph.difficulty > requirement.maxProgressionLevel) {
+    return { fits: false, score: -1000, reasons: ["above progression cap"] };
+  }
+  if (requirement.maxSkillDemand !== undefined && graph.skillRequirement > requirement.maxSkillDemand) {
+    return { fits: false, score: -1000, reasons: ["above skill demand cap"] };
+  }
   score += 40;
   reasons.push("pattern match");
 
@@ -359,13 +370,11 @@ export function exerciseFulfillsMovementRequirement(
     return { fits: false, score: -1000, reasons: ["contraindicated"] };
   }
 
-  if (!graphJointStressOk(graph, options?.maxJointStress)) {
-    score -= 60;
-    reasons.push("joint stress too high");
-  } else {
-    score += 8;
-    reasons.push("joint stress acceptable");
+  if (!graphJointStressOk(graph, options?.maxJointStress) || !graphMeetsRequirementStress(graph, requirement.maxJointStress)) {
+    return { fits: false, score: -1000, reasons: ["joint stress too high"] };
   }
+  score += 8;
+  reasons.push("joint stress acceptable");
 
   if (requirement.freshRequired && graph.prescriptionCategory === "power") {
     score += 8;

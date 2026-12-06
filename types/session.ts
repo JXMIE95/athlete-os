@@ -1,3 +1,4 @@
+import type { CompetitionPhase } from "./competition";
 import type { SessionExercise } from "./sessionExercise";
 import type { SessionNarrative } from "./blockSession";
 import type { ExerciseSwapKind } from "../engine/exerciseSwap";
@@ -25,6 +26,9 @@ export type TrainingSession = {
   sessionNarrative?: SessionNarrative;
   /** Optional recovery-day session — does not affect weekly mission progress. */
   isRecoverySession?: boolean;
+  /** A reduced-volume session is not evidence for overload progression. */
+  isDeloadSession?: boolean;
+  competitionPhase?: CompetitionPhase;
   /** Swaps made during the live session — fed into learning on completion. */
   exerciseSwaps?: ExerciseSwapRecord[];
 };

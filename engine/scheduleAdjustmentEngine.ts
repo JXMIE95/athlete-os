@@ -4,6 +4,7 @@ import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
 import type { WeekSchedule, WeekScheduleAssignment } from "../types/weekSchedule";
 import { DAY_LABELS } from "../types/competition";
+import { missionCompletionRate } from "./sessionProgressUpdates";
 import { sortObjectivesByPriority } from "./objectivePlanner";
 import {
   mergePatternStress,
@@ -41,7 +42,7 @@ export type ScheduleAdjustmentResult = {
 };
 
 function sortedUniqueDays(days: number[]): number[] {
-  return [...new Set(days)].sort((a, b) => a - b);
+  return [...new Set(days.filter(day => Number.isInteger(day) && day >= 0 && day <= 6))].sort((a, b) => a - b);
 }
 
 function activeObjectives(objectives: TrainingObjective[]): TrainingObjective[] {
@@ -56,7 +57,7 @@ function completedObjectiveIdsThisWeek(
 ): Set<string> {
   return new Set(
     sessionsCompletedThisWeek(progress.sessionHistory, now)
-      .filter((entry) => entry.objectiveId !== "recovery-movement")
+      .filter((entry) => entry.objectiveId !== "recovery-movement" && missionCompletionRate(entry) >= 0.7)
       .map((entry) => entry.objectiveId)
   );
 }
@@ -92,7 +93,7 @@ function patternStressFromCompletedSessions(
 ): WeekPatternStress {
   let stress: WeekPatternStress = recentPatternStressFromHistory(
     progress.sessionHistory,
-    { maxSessions: 3 }
+    { maxSessions: 3, now }
   );
 
   for (const entry of sessionsCompletedThisWeek(progress.sessionHistory, now)) {
@@ -123,6 +124,9 @@ function preserveAssignments(
     if (!newTrainingDays.includes(assignment.dayOfWeek)) continue;
     if (assignment.dayOfWeek < todayDow) continue;
     if (completedIds.has(assignment.objectiveId)) continue;
+    const objective = progress.objectives.find(o => o.id === assignment.objectiveId);
+    if (!objective || !["pending", "deferred"].includes(objective.status)) continue;
+    if (preserved.some(a => a.dayOfWeek === assignment.dayOfWeek || a.objectiveId === assignment.objectiveId)) continue;
     if (
       recentObjectiveId &&
       assignment.dayOfWeek === todayDow &&
@@ -349,7 +353,7 @@ export function adjustScheduleForTrainingDays(
 
   const objectives = input.progress.objectives.map((objective) => {
     if (completedIds.has(objective.id) || objective.status === "completed") {
-      return objective;
+      return { ...objective, status: "completed" as const };
     }
     if (deferredIds.includes(objective.id)) {
       return { ...objective, status: "deferred" as const };
@@ -433,23 +437,17 @@ export function resolveWeekMissionAssignments({
     progress.objectives.find((o) => o.id === id) ??
     orderedMissions.find((o) => o.id === id);
 
-  if (
-    progress.weekSchedule?.weekStart === weekStartIso &&
-    progress.weekSchedule.assignments.length > 0
-  ) {
-    for (const assignment of progress.weekSchedule.assignments) {
-      if (!trainingDays.includes(assignment.dayOfWeek)) continue;
-      const mission = findMission(assignment.objectiveId);
-      if (mission && (mission.status === "pending" || mission.status === "deferred")) {
-        map.set(assignment.dayOfWeek, { ...mission, status: "pending" });
-      }
-    }
-    return map;
-  }
-
-  const remainingDays = remainingTrainingDays(trainingDays, progress, now);
   const completedIds = completedObjectiveIdsThisWeek(progress, now);
-  const pool = orderedMissions.filter((m) => !completedIds.has(m.id));
+  const preserved = preserveAssignments(progress.weekSchedule, weekStartIso, trainingDays, progress, now, completedIds);
+  for (const assignment of preserved) {
+    const mission = findMission(assignment.objectiveId);
+    if (mission) map.set(assignment.dayOfWeek, { ...mission, status: "pending" });
+  }
+  const assigned = new Set(preserved.map(a => a.objectiveId));
+  const remainingDays = remainingTrainingDays(sortedUniqueDays(trainingDays), progress, now).filter(day => !map.has(day));
+  // Fill vacant future slots from the live roster, including previously deferred
+  // work. A stale saved schedule must not suppress uncompleted missions.
+  const pool = progress.objectives.filter(m => (m.status === "pending" || m.status === "deferred") && !completedIds.has(m.id) && !assigned.has(m.id));
   const recentSession = mostRecentTrainingSession(progress.sessionHistory, now);
   const recentObjectiveId = recentSession?.objectiveId;
   const backToBack = trainedRecently(progress.sessionHistory, now);

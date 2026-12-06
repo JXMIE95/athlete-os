@@ -1,4 +1,4 @@
-import type { Athlete, TrainingAge } from "../types/athlete";
+import type { Athlete } from "../types/athlete";
 import type {
   Contraindication,
   Equipment,
@@ -23,18 +23,20 @@ import { EXERCISES } from "../data/exerciseLibrary";
 import { painContraindications } from "./painAdaptation";
 import type { ExerciseSearchCriteria } from "./exerciseSearch";
 import type { ReadinessReport } from "./readiness";
-import { calculateReadiness } from "./readiness";
+
 import {
   resolveExercise,
   graphHasContraindication,
   graphHasEquipment,
   graphJointStressOk,
+  graphMeetsRequirementStress,
   graphMatchesBlueprint,
   graphMatchesIntent,
   graphPatternMatches,
 } from "./exerciseGraph";
 import type { ExerciseGraphNode } from "../types/exerciseGraph";
-import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
+import { TRAINING_AGE_DIFFICULTY_CEILING, explosiveRestriction, noAdditionalJointStress } from "./exerciseLimits";
+export { deriveExerciseSelectionLimits } from "./exerciseLimits";
 
 export type ExerciseSelectionContext = {
   athlete: Athlete;
@@ -48,6 +50,8 @@ export type ExerciseSelectionContext = {
   excludeExerciseIds?: Set<string>;
   deprioritizeExerciseIds?: Set<string>;
   learningProfile?: AthleteLearningProfile;
+  preventProgression?: boolean;
+  exercisePerformance?: Record<string, ExercisePerformanceRecord>;
 };
 
 export type RankedExerciseCandidate = {
@@ -80,18 +84,13 @@ export type BlueprintExerciseSelectionInput = {
   deprioritizeExerciseIds?: Set<string>;
   excludeExerciseIds?: Set<string>;
   learningProfile?: AthleteLearningProfile;
+  preventProgression?: boolean;
 };
 
 export type BlueprintExerciseSelectionOutput = {
   slots: PrescriptionSlot[];
   reasons: string[];
   skippedSlots: string[];
-};
-
-const TRAINING_AGE_DIFFICULTY_CEILING: Record<TrainingAge, number> = {
-  beginner: 3,
-  intermediate: 4,
-  advanced: 5,
 };
 
 const TRANSFER_QUALITIES: ExerciseGraphNode["primaryAthleticQuality"][] = [
@@ -158,6 +157,8 @@ function buildSelectionContext(
     excludeExerciseIds,
     deprioritizeExerciseIds: input.deprioritizeExerciseIds,
     learningProfile: input.learningProfile,
+    preventProgression: input.preventProgression,
+    exercisePerformance: input.exercisePerformance,
   };
 }
 
@@ -184,6 +185,12 @@ function scoreExercise(
 ): RankedExerciseCandidate {
   const graph = graphFor(exercise);
   const factors: string[] = [];
+  const restriction = explosiveRestriction(exercise, graph, context.state, context.readiness);
+  if (restriction) return { exercise, score: -1000, factors: [restriction] };
+  if (["develop_capacity", "improve_mobility", "restore_recovery"].includes(context.missionIntent) &&
+      (graph.prescriptionCategory === "power" || ["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern))) {
+    return { exercise, score: -1000, factors: ["explosive work does not serve a low-stress mission"] };
+  }
   let score = 0;
 
   if (graphPatternMatches(graph, requirement.pattern)) {
@@ -216,17 +223,15 @@ function scoreExercise(
     score += 20;
     factors.push("equipment available");
   } else {
-    score -= 80;
-    factors.push("equipment unavailable");
+    return { exercise, score: -1000, factors: ["equipment unavailable"] };
   }
 
   if (contraindicationConflict(graph, context.excludeContraindications)) {
     return { exercise, score: -1000, factors: ["contraindicated"] };
   }
 
-  if (!jointStressOk(graph, context.maxJointStress)) {
-    score -= 60;
-    factors.push("joint stress too high");
+  if (!jointStressOk(graph, context.maxJointStress) || !graphMeetsRequirementStress(graph, requirement.maxJointStress)) {
+    return { exercise, score: -1000, factors: ["joint stress too high"] };
   } else {
     score += 8;
     factors.push("joint stress acceptable");
@@ -240,30 +245,29 @@ function scoreExercise(
     score += 10;
     factors.push("appropriate difficulty");
   } else {
-    score -= 35;
-    factors.push("difficulty too high");
+    return { exercise, score: -1000, factors: ["difficulty too high"] };
   }
 
   if (requirement.maxProgressionLevel !== undefined) {
-    const levelCap = requirement.maxProgressionLevel + 1;
-    if (graph.difficulty <= levelCap) {
-      score += 6;
-    } else {
-      score -= 15;
-      factors.push("above progression cap");
+    if (graph.difficulty > requirement.maxProgressionLevel) {
+      return { exercise, score: -1000, factors: ["above progression cap"] };
     }
+    score += 6;
   }
 
+  if (requirement.maxSkillDemand !== undefined && graph.skillRequirement > requirement.maxSkillDemand) {
+    return { exercise, score: -1000, factors: ["above skill demand cap"] };
+  }
   if (context.readiness.status === "red") {
     if (graph.fatigueCost > 45) {
       score -= 25;
       factors.push("fatigue too high for red readiness");
     }
-    score += graph.recoveryCost * 0.35;
-    if (graph.recoveryCost >= 20) factors.push("recovery-friendly");
+    score -= graph.recoveryCost * 0.35;
+    if (graph.recoveryCost <= 20) factors.push("low recovery cost");
   } else if (context.readiness.status === "amber") {
     if (graph.fatigueCost > 60) score -= 12;
-    score += graph.recoveryCost * 0.2;
+    score -= graph.recoveryCost * 0.2;
   } else {
     if (graph.fatigueCost <= 50) score += 5;
   }
@@ -366,6 +370,28 @@ function scoreExercise(
     }
   }
 
+  const newerThanCandidate = (sourceId: string) => {
+    const sourceDate = context.exercisePerformance?.[sourceId]?.lastCompletedAt;
+    const candidateDate = context.exercisePerformance?.[exercise.id]?.lastCompletedAt;
+    return !!sourceDate && Number.isFinite(Date.parse(sourceDate)) && (!candidateDate || !Number.isFinite(Date.parse(candidateDate)) || Date.parse(sourceDate) > Date.parse(candidateDate));
+  };
+  // RULE: PR-015 — established progression options only, after three successful exposures.
+  if (!context.preventProgression && context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity > 0) && !(context.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern))) {
+    const source = Object.values(EXERCISES).find(previous =>
+      (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
+      !context.exercisePerformance?.[previous.id]?.lastFormBreakdown && !context.exercisePerformance?.[previous.id]?.lastWorkIncomplete &&
+      newerThanCandidate(previous.id) &&
+      previous.progressionOptions?.includes(exercise.id) &&
+      previous.category === exercise.category &&
+      previous.movementPattern === exercise.movementPattern &&
+      graphMatchesIntent(graph, requirement.intent) &&
+      graphFor(previous).difficulty + 1 === graph.difficulty &&
+      previous.equipment.some(item => exercise.equipment.includes(item)));
+    if (source) {
+      score += 35;
+      factors.push("earned exercise progression");
+    }
+  }
   return { exercise, score, factors };
 }
 
@@ -375,24 +401,12 @@ function filterCandidates(
   options?: {
     category?: ExerciseCategory;
     relaxIntent?: boolean;
-    relaxJointStress?: boolean;
-    relaxDifficulty?: boolean;
-    relaxContraindications?: boolean;
   }
 ): Exercise[] {
   const difficultyCeiling =
-    options?.relaxDifficulty
-      ? 5
-      : context.maxDifficulty ??
-        TRAINING_AGE_DIFFICULTY_CEILING[context.athlete.trainingAge];
-
-  const contraindications = options?.relaxContraindications
-    ? undefined
-    : context.excludeContraindications;
-
-  const maxJointStress = options?.relaxJointStress
-    ? undefined
-    : context.maxJointStress;
+    context.maxDifficulty ?? TRAINING_AGE_DIFFICULTY_CEILING[context.athlete.trainingAge];
+  const contraindications = context.excludeContraindications;
+  const maxJointStress = context.maxJointStress;
 
   return Object.values(EXERCISES).filter((exercise) => {
     const graph = graphFor(exercise);
@@ -439,7 +453,8 @@ export function rankExerciseCandidates(
       category: options?.category,
     });
 
-  return pool
+  const ranked = pool
+    .filter(exercise => graphPatternMatches(graphFor(exercise), requirement.pattern) && !context.excludeExerciseIds?.has(exercise.id))
     .map((exercise) =>
       scoreExercise(exercise, requirement, context, {
         category: options?.category,
@@ -448,6 +463,40 @@ export function rankExerciseCandidates(
     )
     .filter((entry) => entry.score > -500)
     .sort((a, b) => b.score - a.score);
+
+  // RULE: RG-006, RG-007 — use the most recent exposure in this movement
+  // family, not a stale failure on an earlier exercise. Only select from
+  // candidates that already passed the current safety and equipment filters.
+  const recent = Object.values(EXERCISES)
+    .filter(exercise => graphPatternMatches(graphFor(exercise), requirement.pattern) &&
+      (!options?.category || graphFor(exercise).prescriptionCategory === options.category) &&
+      graphMatchesIntent(graphFor(exercise), requirement.intent))
+    .map(exercise => ({ exercise, record: context.exercisePerformance?.[exercise.id] }))
+    .filter(entry => entry.record && Number.isFinite(Date.parse(entry.record.lastCompletedAt)))
+    .sort((a, b) => Date.parse(b.record!.lastCompletedAt) - Date.parse(a.record!.lastCompletedAt))[0];
+  if (!recent?.record) return ranked;
+  const movementIssues = recent.record.lastMovementIssues ?? [];
+  const qualityRegression = movementIssues.length > 0;
+  if (!qualityRegression && (recent.record.lastWorkIncomplete || (recent.record.consecutiveOverTarget ?? 0) < 2)) return ranked;
+  const source = recent.exercise;
+  const graph = graphFor(source);
+  const eligible = ranked.filter(entry => entry.exercise.id !== source.id &&
+    entry.exercise.movementPattern === source.movementPattern &&
+    entry.exercise.category === source.category &&
+    graphMatchesIntent(graphFor(entry.exercise), requirement.intent) &&
+    noAdditionalJointStress(entry.exercise, source));
+  const links = [...new Set([...source.regressionOptions, ...graph.regressionOptions])];
+  const linked = links.map(id => eligible.find(entry => entry.exercise.id === id &&
+    graphFor(entry.exercise).difficulty <= graph.difficulty)).find(Boolean);
+  const easier = linked ?? eligible.find(entry => graphFor(entry.exercise).difficulty === graph.difficulty - 1);
+  if (!easier) {
+    // Keep the original tool available for a controlled repeat where appropriate,
+    // but never recommend a harder variation after an explicit quality failure.
+    return qualityRegression ? ranked.filter(entry => graphFor(entry.exercise).difficulty <= graph.difficulty && noAdditionalJointStress(entry.exercise, source) &&
+      (!movementIssues.includes("pain_free") || entry.exercise.id !== source.id)) : ranked;
+  }
+  const selected = { ...easier, factors: [qualityRegression ? "regression after observed movement-quality issue" : "regression after repeated excessive effort", ...easier.factors] };
+  return [selected, ...ranked.filter(entry => entry.exercise.id !== selected.exercise.id)];
 }
 
 export function explainExerciseSelection(
@@ -485,32 +534,6 @@ export function selectExerciseForRequirement(
   }> = [
     { relax: { category: options?.category } },
     { label: "intent", relax: { category: options?.category, relaxIntent: true } },
-    {
-      label: "joint stress",
-      relax: {
-        category: options?.category,
-        relaxIntent: true,
-        relaxJointStress: true,
-      },
-    },
-    {
-      label: "difficulty",
-      relax: {
-        category: options?.category,
-        relaxIntent: true,
-        relaxJointStress: true,
-        relaxDifficulty: true,
-      },
-    },
-    {
-      label: "contraindications",
-      relax: {
-        relaxIntent: true,
-        relaxJointStress: true,
-        relaxDifficulty: true,
-        relaxContraindications: true,
-      },
-    },
   ];
 
   for (const attempt of attempts) {
@@ -630,66 +653,11 @@ export function selectExercisesForBlueprint(
 
     slots.push({
       exercise: selection.exercise,
-      requirement,
+      requirement: { ...requirement, componentKind: component.kind,
+        priority: component.filler || component.optional ? "optional" : requirement.priority },
       selectionReason: selection.reasons.join(" "),
     });
   }
 
   return { slots, reasons, skippedSlots };
-}
-
-/** Build joint stress and difficulty limits from check-in (shared with session builder). */
-export function deriveExerciseSelectionLimits(
-  athlete: Athlete,
-  state: AthleteState,
-  options?: { foundationWeekActive?: boolean }
-): {
-  maxJointStress: ExerciseSearchCriteria["maxJointStress"];
-  maxDifficulty: number | undefined;
-} {
-  const maxJointStress: NonNullable<
-    ExerciseSearchCriteria["maxJointStress"]
-  > = {};
-
-  function applyJointLimit(
-    key: keyof NonNullable<ExerciseSearchCriteria["maxJointStress"]>,
-    severity: number
-  ): void {
-    if (severity >= 7) maxJointStress[key] = "low";
-    else if (severity >= 4) maxJointStress[key] = "moderate";
-  }
-
-  const pain = state.pain;
-  applyJointLimit(
-    "shoulder",
-    Math.max(
-      pain.shoulder.hasPain ? pain.shoulder.severity : 0,
-      pain.upperBack.hasPain ? pain.upperBack.severity : 0
-    )
-  );
-  applyJointLimit("hip", pain.hip.hasPain ? pain.hip.severity : 0);
-  applyJointLimit(
-    "lowerBack",
-    pain.lowerBack.hasPain ? pain.lowerBack.severity : 0
-  );
-  applyJointLimit("knee", pain.knee.hasPain ? pain.knee.severity : 0);
-  applyJointLimit("ankle", pain.ankle.hasPain ? pain.ankle.severity : 0);
-
-  const readiness = calculateReadiness(state);
-  if (readiness.score < 60) {
-    maxJointStress.lowerBack ??= "moderate";
-    maxJointStress.hip ??= "moderate";
-  }
-
-  let maxDifficulty: number | undefined;
-  if (readiness.score < 50) maxDifficulty = 2;
-  else if (readiness.score < 70) maxDifficulty = 3;
-  else maxDifficulty = TRAINING_AGE_DIFFICULTY_CEILING[athlete.trainingAge];
-
-  if (options?.foundationWeekActive) {
-    const treeCap = foundationWeekTreeLevelCap(athlete.trainingAge);
-    maxDifficulty = Math.min(maxDifficulty ?? 5, treeCap);
-  }
-
-  return { maxJointStress, maxDifficulty };
 }

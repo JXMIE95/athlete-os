@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_ATHLETE } from "../../data/athlete";
 import { buildDecision, buildScheduledDecision } from "../../engine/decisionEngine";
 import { buildSession } from "../../engine/sessionBuilder";
+import { activeMissedSessions } from "../../engine/missedSessionEvents";
+import { completedFoundationSessions } from "../../engine/foundationWeekProgress";
 import { buildRecoveryDaySession, RECOVERY_OBJECTIVE } from "../../engine/recoveryDaySession";
-import { calculateReadiness } from "../../engine/readiness";
+import { recordDailyReadiness, trainingRecoveryContext } from "../../engine/readiness";
 import {
   calculateTrainingDebt,
 } from "../../engine/trainingDebt";
@@ -44,8 +46,10 @@ import {
 import {
   clearSetLogs,
   clearSessionDrafts,
+  clearWorkout,
+  loadWorkout,
+  type StoredWorkout,
   loadCheckIn,
-  saveCheckIn,
   saveWorkout,
   useAthlete,
   useAthleteProgress,
@@ -65,14 +69,19 @@ function greeting(): string {
 export function Dashboard() {
   const router = useRouter();
   const { state, setState, hydrated } = useCheckInState();
-  const { athlete, hydrated: athleteHydrated, updateAthlete } = useAthlete();
-  const { progress, hydrated: progressHydrated, refreshProgress, updateProgress } =
+  const { athlete, hydrated: athleteHydrated, loadError: athleteLoadError, updateAthlete } = useAthlete();
+  const { progress, hydrated: progressHydrated, loadError: progressLoadError, updateProgress } =
     useAthleteProgress();
+  const [draft, setDraft] = useState<StoredWorkout | null>(null);
   const [showWeekPlan, setShowWeekPlan] = useState(false);
   const [showTrainingDays, setShowTrainingDays] = useState(false);
   const [editTrainingDays, setEditTrainingDays] = useState<number[]>([]);
   const [scheduleReasons, setScheduleReasons] = useState<string[]>([]);
   const [objectiveSyncReasons, setObjectiveSyncReasons] = useState<string[]>([]);
+  const [alignmentReady, setAlignmentReady] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savingCheckIn, setSavingCheckIn] = useState(false);
+  const checkInSaving = useRef(false);
 
   const sortedObjectives = useMemo(
     () => sortObjectivesByPriority(progress.objectives),
@@ -94,15 +103,15 @@ export function Dashboard() {
 
     let cancelled = false;
 
-    alignProgressWithAthlete(athlete).then(
-      ({ progress: aligned, reasons, changed }) => {
-        if (cancelled) return;
-        if (reasons.length > 0) setObjectiveSyncReasons(reasons);
-        if (changed) {
-          void updateProgress(aligned);
-        }
-      }
-    );
+    setAlignmentReady(false);
+    alignProgressWithAthlete(athlete).then(async ({ progress: aligned, reasons, changed }) => {
+      if (cancelled) return;
+      if (reasons.length > 0) setObjectiveSyncReasons(reasons);
+      if (changed) await updateProgress(aligned);
+      if (!cancelled) setAlignmentReady(true);
+    }).catch(() => {
+      if (!cancelled) setSaveError("Unable to align your training plan. Retry before starting a workout.");
+    });
 
     return () => {
       cancelled = true;
@@ -116,16 +125,11 @@ export function Dashboard() {
   }, [athlete?.trainingDays]);
 
   useEffect(() => {
-    if (hydrated && loadCheckIn()) {
-      setCheckInComplete(true);
+    if (hydrated) {
+      if (loadCheckIn()) setCheckInComplete(true);
+      setDraft(loadWorkout());
     }
   }, [hydrated]);
-
-  useEffect(() => {
-    if (progressHydrated) {
-      refreshProgress();
-    }
-  }, [progressHydrated, refreshProgress]);
 
   const isTodayTrainingDay = useMemo(
     () => isTrainingDayToday(athlete?.trainingDays ?? []),
@@ -156,10 +160,13 @@ export function Dashboard() {
   const decision = useMemo(() => {
     const athleteProfile = athlete ?? DEFAULT_ATHLETE;
     const baseInput = {
+      ...trainingRecoveryContext(state, progress, new Date()),
+      onboarding: progress.onboarding,
       athlete: athleteProfile,
       state,
       objectives: progress.objectives,
       trainingDebt: progress.trainingDebt,
+      sessionHistory: progress.sessionHistory,
     };
 
     if (isTodayTrainingDay && todayPlanDay?.mission) {
@@ -174,9 +181,7 @@ export function Dashboard() {
   }, [
     athlete,
     state,
-    progress.objectives,
-    progress.trainingDebt,
-    progress.weekSchedule?.coachNotes,
+    progress,
     isTodayTrainingDay,
     todayPlanDay?.mission,
   ]);
@@ -191,9 +196,14 @@ export function Dashboard() {
     });
 
     return buildSession({
+      evaluatedAt: new Date().toISOString(),
       athlete: athlete ?? DEFAULT_ATHLETE,
       state,
       mission: decision.chosenObjective,
+      readinessOverride: decision.readiness,
+      objectives: progress.objectives,
+      persistedDebt: progress.trainingDebt,
+      missedSessions: activeMissedSessions(progress, new Date()),
       exercisePerformance: progress.exercisePerformance,
       sessionHistory: progress.sessionHistory,
       onboarding: progress.onboarding,
@@ -213,6 +223,10 @@ export function Dashboard() {
     athlete,
     state,
     decision.chosenObjective,
+    decision.readiness,
+    progress.objectives,
+    progress.trainingDebt,
+    progress.missedSessions,
     progress.exercisePerformance,
     progress.sessionHistory,
     progress.onboarding,
@@ -226,11 +240,12 @@ export function Dashboard() {
       athlete,
       state,
       sessionHistory: progress.sessionHistory,
+      readiness: decision.readiness,
     });
-  }, [athlete, isTodayTrainingDay, state, progress.sessionHistory]);
+  }, [athlete, isTodayTrainingDay, state, progress.sessionHistory, decision.readiness]);
 
   const foundationWeekActive = progress.onboarding?.foundationWeekActive ?? false;
-  const foundationDay = progress.sessionHistory.length + 1;
+  const foundationDay = completedFoundationSessions(progress.sessionHistory) + 1;
 
   const objectiveDayMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -314,44 +329,71 @@ export function Dashboard() {
 
   const lastSession = progress.sessionHistory[0];
 
-  function handleCheckInComplete(nextState: AthleteState) {
-    setState(nextState);
-    saveCheckIn(nextState);
-    setCheckInComplete(true);
-    setShowCheckIn(false);
+  async function handleCheckInComplete(nextState: AthleteState) {
+    if (!athlete || !alignmentReady || checkInSaving.current) return;
+    checkInSaving.current = true;
+    setSavingCheckIn(true);
+    setSaveError(null);
+    try {
+      const now = new Date();
+      const unchanged = [...editTrainingDays].sort((a, b) => a - b).join(",") ===
+        [...athlete.trainingDays].sort((a, b) => a - b).join(",");
+      let nextProgress = progress;
+      if (!unchanged && editTrainingDays.length >= 2) {
+        const result = applyTrainingDayChange(progress, athlete, editTrainingDays, { state: nextState, now });
+        setScheduleReasons(result.reasons);
+        // Save the combined progress snapshot before changing profile state,
+        // which triggers a new alignment pass.
+        nextProgress = result.progress;
+        await updateProgress(recordDailyReadiness(nextProgress, nextState, now));
+        await updateAthlete(result.athlete);
+      } else {
+        await updateProgress(recordDailyReadiness(nextProgress, nextState, now));
+      }
+      setState(nextState);
+      setCheckInComplete(true);
+      setShowCheckIn(false);
+    } catch {
+      setSaveError("Your check-in could not be saved completely. Retry before starting training.");
+    } finally {
+      checkInSaving.current = false;
+      setSavingCheckIn(false);
+    }
+  }
 
-    if (!athlete || editTrainingDays.length < 2) return;
-
-    const unchanged =
-      [...editTrainingDays].sort((a, b) => a - b).join(",") ===
-      [...athlete.trainingDays].sort((a, b) => a - b).join(",");
-    if (unchanged) return;
-
-    void persistTrainingDayChange(editTrainingDays, nextState);
+  function handleDiscardDraft() {
+    if (!window.confirm("Discard this unfinished workout and its logged sets?")) return;
+    clearWorkout();
+    clearSetLogs();
+    setDraft(null);
   }
 
   function handleStartSession() {
+    if (loadWorkout()) { router.push("/session"); return; }
     if (builtSession.session.exercises.length === 0) return;
 
-    saveCheckIn(state);
+    if (!loadCheckIn()) { setCheckInComplete(false); setShowCheckIn(true); return; }
     clearSetLogs();
     saveWorkout({
       session: builtSession.session,
+      state,
       decision,
     });
     router.push("/session");
   }
 
   function handleStartRecoverySession() {
+    if (loadWorkout()) { router.push("/session"); return; }
     if (!recoverySession || recoverySession.session.exercises.length === 0) return;
 
-    saveCheckIn(state);
+    if (!loadCheckIn()) { setCheckInComplete(false); setShowCheckIn(true); return; }
     clearSetLogs();
     saveWorkout({
       session: recoverySession.session,
+      state,
       decision: {
         chosenObjective: RECOVERY_OBJECTIVE,
-        readiness: calculateReadiness(state),
+        readiness: decision.readiness,
         reasons: recoverySession.reasons,
       },
     });
@@ -376,15 +418,18 @@ export function Dashboard() {
     });
   }
 
-  if (!hydrated || !progressHydrated || !athleteHydrated || !athlete) {
+  if (athleteLoadError || progressLoadError) {
+    return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-neutral-950 p-6 text-white"><h1>Unable to load your training data</h1><p role="alert">Check your connection and retry. No new training will be prescribed until your data loads.</p><button className="btn-ghost" onClick={() => window.location.reload()}>Retry</button></main>;
+  }
+  if (!hydrated || !progressHydrated || !athleteHydrated || !athlete || !alignmentReady) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-neutral-950 text-neutral-400">
-        Loading…
+        {saveError ? <div className="space-y-3 text-center"><p role="alert">{saveError}</p><button className="btn-ghost" onClick={() => window.location.reload()}>Retry</button></div> : "Loading…"}
       </main>
     );
   }
 
-  if ((!checkInComplete && isTodayTrainingDay) || showCheckIn) {
+  if ((!checkInComplete && isTodayTrainingDay && !draft) || showCheckIn) {
     return (
       <main className="app-shell">
         <div className="app-container">
@@ -394,12 +439,16 @@ export function Dashboard() {
               {greeting()}, {athlete.name}
             </h1>
           </header>
+          {saveError && <p role="alert" className="mb-3 text-sm text-amber-300">{saveError}</p>}
+          <fieldset disabled={savingCheckIn}>
           <CheckInForm
             onComplete={handleCheckInComplete}
             trainingDays={editTrainingDays}
             onTrainingDaysChange={setEditTrainingDays}
             scheduleReasons={checkInScheduleReasons}
           />
+          </fieldset>
+          {savingCheckIn && <p className="mt-3 text-sm">Saving check-in…</p>}
         </div>
       </main>
     );
@@ -434,10 +483,10 @@ export function Dashboard() {
               <p
                 className={`text-4xl font-bold tabular-nums leading-none ${recoveryColor(decision.readiness.status)}`}
               >
-                {decision.readiness.score}
+                {checkInComplete ? decision.readiness.score : "—"}
               </p>
               <p className="mt-1 text-[10px] uppercase tracking-wider text-neutral-500">
-                {recoveryLabel(decision.readiness.status)}
+                {checkInComplete ? recoveryLabel(decision.readiness.status) : "Check-in needed"}
               </p>
             </div>
             <div className="min-w-0 flex-1">
@@ -457,7 +506,7 @@ export function Dashboard() {
             </div>
           </div>
 
-          {decision.readiness.limitingFactors.length > 0 && (
+          {checkInComplete && decision.readiness.limitingFactors.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-1.5">
               {decision.readiness.limitingFactors.map((factor) => (
                 <span key={factor} className="pill">
@@ -467,7 +516,7 @@ export function Dashboard() {
             </div>
           )}
 
-          {activeSession && (
+          {activeSession && checkInComplete && (
             <div className="mt-4 card-inset">
               <p className="text-sm font-medium text-neutral-200">
                 {activeSession.title}
@@ -497,7 +546,15 @@ export function Dashboard() {
             </p>
           )}
 
-          {isTodayTrainingDay ? (
+          {draft ? (
+            <div className="mt-5 space-y-3 rounded-2xl border border-neutral-700 p-4">
+              <p className="label">Unfinished workout</p>
+              <p className="font-semibold">{draft.session.title}</p>
+              <p className="text-sm text-neutral-400">Resume your saved workout or explicitly discard it before starting another.</p>
+              <button type="button" className="btn-primary" onClick={() => router.push("/session")}>Resume workout</button>
+              <button type="button" className="btn-ghost" onClick={handleDiscardDraft}>Discard unfinished workout</button>
+            </div>
+          ) : isTodayTrainingDay ? (
             <button
               type="button"
               onClick={handleStartSession}
@@ -512,7 +569,7 @@ export function Dashboard() {
               onClick={handleStartRecoverySession}
               className="btn-primary mt-5"
             >
-              Start recovery movement
+              {checkInComplete ? "Start recovery movement" : "Check in for recovery movement"}
             </button>
           ) : null}
         </section>

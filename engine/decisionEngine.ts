@@ -1,8 +1,14 @@
+import { completedFoundationSessions } from "./foundationWeekProgress";
+import { missionCompletionRate } from "./sessionProgressUpdates";
+import { selectTrainingBlueprint } from "./blueprintEngine";
+import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
 import type { Athlete } from "../types/athlete";
 import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
+import type { CompletedSessionResult } from "../types/sessionResult";
+import { calculateTrainingDebt, applyDebtToMissionPriority } from "./trainingDebtEngine";
 import type { TrainingDebt } from "../types/trainingDebt";
-import { calculateReadiness, type ReadinessReport } from "./readiness";
+import { calculateReadiness, resolveDeloadReadiness, type ReadinessReport } from "./readiness";
 import {
   debtBoostForObjective,
   highestDebtObjective,
@@ -23,6 +29,13 @@ type BuildDecisionInput = {
   state: AthleteState;
   objectives: TrainingObjective[];
   trainingDebt?: TrainingDebt[];
+  readinessOverride?: ReadinessReport;
+  onboarding?: AthleteOnboardingSnapshot;
+  foundationSessionsCompleted?: number;
+  sessionHistory?: CompletedSessionResult[];
+  evaluatedAt?: string;
+  recentHardSessions?: number;
+  consecutiveRedSessions?: number;
 };
 
 function hasPainAtOrAbove(
@@ -41,7 +54,7 @@ function activeObjectives(objectives: TrainingObjective[]): TrainingObjective[] 
   const deferred = objectives.filter((objective) => objective.status === "deferred");
   if (deferred.length > 0) return deferred;
 
-  return objectives.filter((objective) => objective.status !== "dropped");
+  return [];
 }
 
 export function buildDecision({
@@ -49,13 +62,56 @@ export function buildDecision({
   state,
   objectives,
   trainingDebt = [],
+  readinessOverride,
+  onboarding,
+  sessionHistory = [],
+  evaluatedAt,
+  foundationSessionsCompleted = completedFoundationSessions(sessionHistory, evaluatedAt),
+  recentHardSessions = 0,
+  consecutiveRedSessions = 0,
 }: BuildDecisionInput): CoachDecision {
-  const readiness = calculateReadiness(state);
-  const candidates = activeObjectives(objectives);
+  const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt, consecutiveRedSessions);
+  // RULE: FM-024, FM-033. Recovery takes priority over accumulated hard work.
+  const recoveryRequired = recentHardSessions >= 3 || readiness.deloadRequired === true;
+  const recoveryCandidates = objectives.filter(o => (o.status === "pending" || o.status === "deferred") &&
+    (o.intent === "develop_capacity" || o.intent === "improve_mobility" || o.intent === "restore_recovery"));
+  const candidates = recoveryRequired ? recoveryCandidates : activeObjectives(objectives);
+  if (candidates.length === 0) {
+    return {
+      chosenObjective: {
+        id: "recovery-movement", name: "Recovery and mobility", intent: "restore_recovery",
+        priority: 1, urgency: 1, fatigueCost: 1, recoveryCost: 1,
+        canMerge: false, canSplit: false, canCarryForward: false, status: "pending",
+      },
+      readiness,
+      reasons: [
+        ...(readiness.deloadRequired ? ["Deload — lower volume and no progression."] : []),
+        recoveryRequired && activeObjectives(objectives).length > 0
+          ? "Remaining training objectives are too demanding for current recovery — prioritising easy movement."
+          : "No eligible training objectives remain — prioritising recovery rather than forcing additional training.",
+        ...(readiness.limitingFactors.length ? [`Main limiting factors: ${readiness.limitingFactors.join(", ")}.`] : []),
+      ],
+    };
+  }
 
+  const parsedEvaluation = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
+  const cutoff = Number.isFinite(parsedEvaluation) ? parsedEvaluation : Date.now();
+  const validHistory = sessionHistory.filter(s => Number.isFinite(Date.parse(s.completedAt)) && Date.parse(s.completedAt) <= cutoff).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
+  const assignment = selectTrainingBlueprint(athlete, state, readiness.status, onboarding, foundationSessionsCompleted);
+  const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: assignment.blueprintId, history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
   const scoredObjectives = candidates.map((objective) => {
     let score = objective.priority + objective.urgency;
     score += debtBoostForObjective(objective.id, trainingDebt);
+    // Keep quality-level debt supplementary to the established mission rotation.
+    const objectiveBoost = applyDebtToMissionPriority({ ...debtSnapshot, objectiveDebt: [] }, { missionId: objective.id, missionIntent: objective.intent, readiness, state }).boost;
+    score += Math.min(5, objectiveBoost);
+    // DT-040: distinguish neglected missions even when their qualities overlap.
+    if (validHistory.length > 0 && readiness.status === "green") {
+      const latest = Number.isFinite(cutoff) ? cutoff : Date.parse(validHistory[0].completedAt);
+      const last = validHistory.find(s => s.objectiveId === objective.id && missionCompletionRate(s) >= 0.7);
+      const days = last ? Math.max(0, (latest - Date.parse(last.completedAt)) / 86400000) : 28;
+      score += Math.min(60, Math.max(0, days - 7) * 3);
+    }
 
     if (athlete.goals[0] === "lose_fat" && objective.id === "zone-2") {
       score += 20;
@@ -113,6 +169,10 @@ export function buildDecision({
   const chosen = scoredObjectives.sort((a, b) => b.score - a.score)[0];
   const debtLeader = highestDebtObjective(trainingDebt, objectives);
   const reasons: string[] = [];
+  if (readiness.deloadRequired) reasons.push("Deload — lower volume, no progression, pain and safety first.");
+  if (recoveryRequired) reasons.push(recentHardSessions >= 3
+    ? "Recovery priority — recent hard sessions require lower-stress training."
+    : "Recovery priority — current readiness requires lower-stress training.");
 
   if (
     debtLeader.objective &&
@@ -197,13 +257,27 @@ export function buildScheduledDecision({
   state,
   objectives,
   trainingDebt = [],
+  readinessOverride,
+  onboarding,
+  sessionHistory = [],
+  evaluatedAt,
+  foundationSessionsCompleted = completedFoundationSessions(sessionHistory, evaluatedAt),
+  recentHardSessions = 0,
+  consecutiveRedSessions = 0,
   scheduledObjective,
   scheduleReasons = [],
 }: BuildDecisionInput & {
   scheduledObjective: TrainingObjective;
   scheduleReasons?: string[];
 }): CoachDecision {
-  const base = buildDecision({ athlete, state, objectives, trainingDebt });
+  const base = buildDecision({ athlete, state, objectives, trainingDebt, readinessOverride, onboarding, sessionHistory, evaluatedAt, foundationSessionsCompleted, recentHardSessions, consecutiveRedSessions });
+
+  const recoveryRequired = recentHardSessions >= 3 || base.readiness.deloadRequired === true;
+  const recoveryIntent = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(scheduledObjective.intent);
+  if ((recoveryRequired && !recoveryIntent) || scheduledObjective.status === "completed" || scheduledObjective.status === "dropped" ||
+      ((base.readiness.status === "red" || recentHardSessions >= 3) && scheduledObjective.fatigueCost > base.chosenObjective.fatigueCost)) {
+    return { ...base, reasons: [`${scheduledObjective.name} deferred — current objective status or recovery takes priority.`, ...base.reasons] };
+  }
 
   const reasons = [
     `${scheduledObjective.name} is on today's schedule.`,

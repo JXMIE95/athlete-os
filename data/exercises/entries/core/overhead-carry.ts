@@ -111,7 +111,6 @@ export const overheadCarry: MasterExercise = {
     "front-rack-carry"
   ],
   "alternatives": [
-    "overhead-carry",
     "farmer-carry"
   ],
   "prerequisites": [

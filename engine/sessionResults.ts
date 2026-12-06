@@ -10,10 +10,12 @@ import type { AthleteState } from "../types/state";
 import type { AthleteProgress } from "../types/athleteProgress";
 import {
   summarizeSession,
+  summarizeMissionWork,
   updateExercisePerformanceFromSession,
   updateObjectivesAfterSession,
   updateTrainingDebtAfterSession,
 } from "./sessionProgressUpdates";
+import { calculateReadiness } from "./readiness";
 import { graduateFoundationWeek } from "./foundationWeekProgress";
 
 export type SessionCompletionOutcome = {
@@ -39,12 +41,18 @@ export function processSessionCompletion(
     blueprintId?: BlueprintId;
   }
 ): SessionCompletionOutcome {
+  // A retry of an already saved result must never create another exposure,
+  // learning update or debt adjustment (including guest/local-only sessions).
+  if (progress.sessionHistory.some(entry => entry.id === result.id)) {
+    return { progress, messages: ["Session already saved."] };
+  }
   const athlete = options?.athlete;
   const state = options?.state;
   const blueprintId =
     options?.blueprintId ?? progress.adaptation?.blueprintId ?? "strength";
 
   if (athlete && state) {
+    result = { ...result, readinessStatus: result.readinessStatus ?? calculateReadiness(state).status };
     const adaptationInput: AdaptationSessionInput = {
       athlete,
       state,
@@ -73,7 +81,7 @@ export function processSessionCompletion(
     };
   }
 
-  const { summary } = result;
+  const summary = summarizeMissionWork(result.session, result.setLogs);
   const objectivesUpdate = updateObjectivesAfterSession(
     progress.objectives,
     result.objectiveId,
@@ -89,24 +97,21 @@ export function processSessionCompletion(
 
   const messages: string[] = [objectivesUpdate.statusMessage];
 
-  if (
-    summary.completionRate >= 0.7 &&
-    summary.missedSets / Math.max(summary.totalSets, 1) < 0.35
-  ) {
-    messages.push("Training debt for this objective was cleared.");
-  } else if (summary.completionRate >= 0.4) {
-    messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
-  } else {
-    messages.push("Incomplete work added to training debt.");
+  if (result.objectiveId !== "recovery-movement" && progress.objectives.some(o => o.id === result.objectiveId)) {
+    if (summary.completionRate >= 0.7 && summary.missedSets / Math.max(summary.totalSets, 1) < 0.35) {
+      if (progress.trainingDebt.some(d => !d.resolved && d.objectiveId === result.objectiveId)) {
+        messages.push("Training debt for this objective was cleared.");
+      }
+    } else if (summary.completionRate >= 0.4) {
+      messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
+    } else {
+      messages.push("Incomplete work added to training debt.");
+    }
   }
 
   if (summary.averageRPE !== undefined && summary.averageRPE >= 8.5) {
     messages.push(
       `Average RPE was ${summary.averageRPE} — we'll manage load carefully next session.`
-    );
-  } else if (summary.averageRPE !== undefined && summary.averageRPE <= 6) {
-    messages.push(
-      `Average RPE was ${summary.averageRPE} — load may increase where appropriate.`
     );
   }
 
@@ -119,9 +124,10 @@ export function processSessionCompletion(
 
   return {
     progress: graduateFoundationWeek({
+      ...progress,
       objectives: objectivesUpdate.objectives,
       trainingDebt,
-      sessionHistory: [result, ...progress.sessionHistory].slice(0, 50),
+      sessionHistory: [{ ...result, missionSummary: summary }, ...progress.sessionHistory].slice(0, 50),
       exercisePerformance,
       adaptation: progress.adaptation,
       learning: progress.learning,
@@ -152,5 +158,6 @@ export function buildCompletedSessionResult({
     objectiveName,
     setLogs,
     summary: summarizeSession(session, setLogs),
+    missionSummary: summarizeMissionWork(session, setLogs),
   };
 }

@@ -23,7 +23,7 @@ export function applyGoldStandard(master: MasterExercise): MasterExercise {
   const coachingTier = resolveCoachingTier(master.id);
   const taxonomy = TAXONOMY_PATCHES[master.id];
 
-  let result: MasterExercise = {
+  const result: MasterExercise = {
     ...master,
     coachingTier,
     ...(taxonomy ?? {}),

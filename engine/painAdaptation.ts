@@ -1,4 +1,5 @@
-import { EXERCISES } from "../data/exerciseLibrary";
+import { listedExerciseLookup } from "./exerciseLimits";
+import type { ReadinessReport } from "./readiness";
 import {
   MODERATE_ACTIVATION_COUNT,
   MODERATE_PAIN_THRESHOLD,
@@ -7,11 +8,11 @@ import {
   SEVERE_PAIN_THRESHOLD,
 } from "../data/painActivation";
 import type { Athlete } from "../types/athlete";
-import type { Exercise, Equipment } from "../types/exercise";
+import type { Exercise } from "../types/exercise";
 import type { Prescription } from "../types/prescription";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { AthleteState, PainArea } from "../types/state";
-import type { Contraindication } from "../types/exercise";
+
 
 export type ActivePain = {
   area: PainArea;
@@ -41,37 +42,6 @@ export function isSeverePain(severity: number): boolean {
   return severity >= SEVERE_PAIN_THRESHOLD;
 }
 
-function hasEquipment(
-  exercise: Exercise,
-  availableEquipment: Equipment[]
-): boolean {
-  return exercise.equipment.some((item) => availableEquipment.includes(item));
-}
-
-function selectTherapeuticExercises({
-  area,
-  severe,
-  availableEquipment,
-  excludeIds,
-  limit,
-}: {
-  area: PainArea;
-  severe: boolean;
-  availableEquipment: Equipment[];
-  excludeIds: Set<string>;
-  limit: number;
-}): Exercise[] {
-  const protocol = PAIN_ACTIVATION_PROTOCOLS[area];
-  const candidates = severe ? protocol.severe : protocol.moderate;
-
-  return candidates
-    .map((id) => EXERCISES[id])
-    .filter((exercise): exercise is Exercise => Boolean(exercise))
-    .filter((exercise) => !excludeIds.has(exercise.id))
-    .filter((exercise) => hasEquipment(exercise, availableEquipment))
-    .slice(0, limit);
-}
-
 function activationPrescription(exercise: Exercise): Prescription {
   const isometric =
     exercise.name.toLowerCase().includes("isometric") ||
@@ -84,6 +54,7 @@ function activationPrescription(exercise: Exercise): Prescription {
       sets: 2,
       duration: "45 sec",
       rest: "30 sec",
+      estimatedMinutes: 2,
       notes: "Slow, controlled activation. Stop before pain increases.",
     };
   }
@@ -93,6 +64,7 @@ function activationPrescription(exercise: Exercise): Prescription {
       sets: 2,
       reps: "12-15",
       rest: "45 sec",
+      estimatedMinutes: 3,
       targetRPE: 4,
       notes: "Light activation work. Quality and blood flow, not fatigue.",
     };
@@ -102,6 +74,7 @@ function activationPrescription(exercise: Exercise): Prescription {
     sets: 2,
     reps: "10-12",
     rest: "45 sec",
+    estimatedMinutes: 3,
     targetRPE: 5,
     notes: "Activation set. Move well, stay submaximal.",
   };
@@ -110,9 +83,11 @@ function activationPrescription(exercise: Exercise): Prescription {
 export function buildPainActivationBlock({
   state,
   athlete,
+  readiness,
 }: {
   state: AthleteState;
   athlete: Athlete;
+  readiness?: ReadinessReport;
 }): { exercises: SessionExercise[]; reasons: string[] } {
   const activePain = getActivePainAreas(state);
   if (activePain.length === 0) {
@@ -122,23 +97,19 @@ export function buildPainActivationBlock({
   const reasons: string[] = [];
   const selected: SessionExercise[] = [];
   const usedIds = new Set<string>();
+  const lookup = listedExerciseLookup(athlete, state, readiness);
 
   for (const pain of activePain) {
     const limit = pain.severe
       ? SEVERE_ACTIVATION_COUNT
       : MODERATE_ACTIVATION_COUNT;
 
-    const matches = selectTherapeuticExercises({
-      area: pain.area,
-      severe: pain.severe,
-      availableEquipment: athlete.equipmentAccess,
-      excludeIds: usedIds,
-      limit,
-    });
-
-    if (matches.length === 0) continue;
-
     const protocol = PAIN_ACTIVATION_PROTOCOLS[pain.area];
+    const candidates = pain.severe ? protocol.severe : protocol.moderate;
+    const matches = candidates.map(lookup)
+      .filter((exercise): exercise is Exercise => !!exercise && !usedIds.has(exercise.id))
+      .slice(0, limit);
+    if (!matches.length) continue;
 
     if (pain.severe) {
       reasons.push(
@@ -208,25 +179,7 @@ export function shouldReduceVolumeForPain(
   return false;
 }
 
-export function painContraindications(state: AthleteState): Contraindication[] {
-  const areas: Array<{
-    key: keyof AthleteState["pain"];
-    value: Contraindication;
-  }> = [
-    { key: "shoulder", value: "shoulder" },
-    { key: "hip", value: "hip" },
-    { key: "lowerBack", value: "lower_back" },
-    { key: "knee", value: "knee" },
-    { key: "ankle", value: "ankle" },
-  ];
-
-  return areas
-    .filter(({ key }) => {
-      const pain = state.pain[key];
-      return pain.hasPain && pain.severity >= SEVERE_PAIN_THRESHOLD;
-    })
-    .map(({ value }) => value);
-}
+export { painContraindications } from "./exerciseLimits";
 
 export function formatActivePainSummary(state: AthleteState): string[] {
   return getActivePainAreas(state).map((pain) => {

@@ -155,6 +155,8 @@ function WeekPlanDayCard({
                     </p>
                     <p className="mt-1 text-xs text-neutral-400">
                       {exercise.prescription}
+                      {exercise.replacementReason && <span className="block">{exercise.replacementReason}</span>}
+                      {exercise.loadReason && <span className="block">{exercise.loadReason}</span>}
                     </p>
                   </div>
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-xs font-semibold text-neutral-400">

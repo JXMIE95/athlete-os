@@ -337,6 +337,7 @@ export function getMovementRequirementsForBlueprint(
 
     return {
       ...requirement,
+      minProgressionLevel: Math.min(requirement.minProgressionLevel ?? 1, cappedMax) as ProgressionLevel,
       maxProgressionLevel: cappedMax,
       maxJointStress,
     };
@@ -411,7 +412,23 @@ export function evaluateMovementQuality(
     });
   }
 
-  const scores = Object.entries(assessment.quality).map(([, v]) => v ?? 0);
+  // M024, M028, M029: explicitly observed quality failures cannot be
+  // masked by an otherwise high average.
+  for (const [dimension, gateId] of [
+    ["pain_free", "pain_threshold"],
+    ["range_of_motion", "joint_capacity"],
+    ["stability", "skill_demand"],
+  ] as const) {
+    const value = assessment.quality[dimension];
+    if (value !== undefined && (!Number.isFinite(value) || value < QUALITY_GATE_THRESHOLDS[dimension] || value > 10)) {
+      gates.push({ gateId, passed: false, message: `${dimension.replaceAll("_", " ")} below movement standard — regress.` });
+    }
+  }
+  const scores = Object.values(assessment.quality).filter((v): v is number => v !== undefined);
+  if (scores.some(v => !Number.isFinite(v) || v < 0 || v > 10) ||
+      !Number.isFinite(assessment.painSeverity) || assessment.painSeverity < 0 || assessment.painSeverity > 10) {
+    gates.push({ gateId: "skill_demand", passed: false, message: "Invalid assessment — reassess before progression." });
+  }
   const overallScore =
     scores.length > 0
       ? scores.reduce((a, b) => a + b, 0) / scores.length
@@ -443,7 +460,8 @@ export function shouldProgressMovement(
   const stable = assessment.stableSessions ?? 0;
   if (stable < 2) return false;
 
-  if (assessment.progressionLevel > currentLevel) return false;
+  if (assessment.progressionLevel !== currentLevel) return false;
+  if (["control", "position", "repeatability", "range_of_motion", "stability", "pain_free"].some(key => assessment.quality[key as MovementQualityDimension] === undefined)) return false;
 
   return evaluation.overallScore >= 7;
 }
@@ -540,11 +558,12 @@ export function buildMovementEngineContext(
 export function getRankedRequirementsForAthlete(
   athlete: Athlete,
   state: AthleteState,
-  options?: { missionIntent?: TrainingIntent; blueprintId?: BlueprintId }
+  options?: { missionIntent?: TrainingIntent; blueprintId?: BlueprintId; readiness?: "green" | "amber" | "red" }
 ): MovementPriorityRank[] {
   const ctx = buildMovementEngineContext(athlete, state, {
     missionIntent: options?.missionIntent,
     blueprintId: options?.blueprintId,
+    readiness: options?.readiness,
   });
   const requirements = getMovementRequirementsForBlueprint(ctx.blueprintId, ctx);
   return rankMovementPriorities(requirements, {

@@ -16,6 +16,7 @@ import type { TrainingIntent } from "../types/intent";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { AthleteState } from "../types/state";
 import { PRESCRIPTION_TEMPLATES } from "../data/prescriptionDefaults";
+import { estimatePrescriptionMinutes } from "../lib/sessionSets";
 import { prescribeWeight, workingWeightFromHistory } from "../lib/progression";
 import { shouldReduceVolumeForPain } from "./painAdaptation";
 import type { ReadinessReport } from "./readiness";
@@ -174,6 +175,7 @@ export function buildPrescriptionDeterminants(
     movementIntent: input.requirement.intent,
     readinessTier: input.readiness.status,
     readinessScore: input.readiness.score,
+    deloadRequired: input.readiness.deloadRequired || input.state.deloadRequested,
     trainingAge: input.athlete.trainingAge,
     painSeverity: maxPainSeverity(input.state),
     soreness: input.state.soreness,
@@ -384,7 +386,7 @@ export function determineRPE(
     d.lastRPE !== undefined &&
     d.lastTargetRPE !== undefined &&
     d.lastRPE < d.lastTargetRPE - 1 &&
-    d.readinessTier === "green"
+    d.readinessTier === "green" && !d.deloadRequired && d.competitionPhase !== "taper" && d.painSeverity < 4
   ) {
     rpe += 0.5;
   }
@@ -566,19 +568,7 @@ function loadPercentFor(
   return Math.max(0.4, pct);
 }
 
-function estimateMinutes(prescription: Prescription): number {
-  if (prescription.duration) {
-    const match = prescription.duration.match(/(\d+)/);
-    return match ? Number(match[1]) : 5;
-  }
-
-  const sets = prescription.sets ?? 1;
-  const restMinutes = prescription.rest?.includes("min")
-    ? Number(prescription.rest.match(/(\d+)/)?.[1] ?? 2)
-    : 1.5;
-
-  return Math.round(sets * (1 + restMinutes));
-}
+const estimateMinutes = estimatePrescriptionMinutes;
 
 function baselineForExercise(
   athlete: Athlete,
@@ -667,6 +657,7 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
       input.exercise.id === "movement-prep" ? "5 min" : "3 min";
     prescription.sets = undefined;
     prescription.reps = undefined;
+    prescription.targetRPE = 3;
     prescription.estimatedMinutes =
       input.exercise.id === "movement-prep" ? 5 : 3;
   } else if (graphMeta.category === "warmup" || graphMeta.isMobilitySlot) {
@@ -679,18 +670,77 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   const fallbackWeight =
     baseline && loadPercent ? prescribeWeight(baseline, loadPercent) : undefined;
 
-  const weightDecision = workingWeightFromHistory({
+  let weightDecision = workingWeightFromHistory({
     lastWeight: input.performance?.lastWeight,
     lastTargetRPE: input.performance?.lastTargetRPE,
     lastRPE: input.performance?.lastRPE,
     fallbackWeight,
   });
 
+  // RULE: PR-001, PR-006, PR-008 — readiness and pain override load progression.
+  const rawPreviousWeight = input.performance?.lastWeight;
+  const previousWeight = rawPreviousWeight !== undefined && Number.isFinite(rawPreviousWeight) && rawPreviousWeight >= 0 ? rawPreviousWeight : undefined;
+  if (previousWeight !== undefined && weightDecision.weight !== undefined &&
+      weightDecision.weight > previousWeight &&
+      (d.readinessTier !== "green" || d.painSeverity >= 4)) {
+    weightDecision = { ...weightDecision, weight: previousWeight, reason: "Load held — recovery or pain takes priority over progression." };
+  }
+
+  if (input.performance?.lastWorkIncomplete && previousWeight !== undefined &&
+      weightDecision.weight !== undefined && weightDecision.weight >= previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Load held because some working sets were missed or unlogged last time." };
+  }
+  if (input.performance?.lastFormBreakdown && previousWeight !== undefined &&
+      weightDecision.weight !== undefined && weightDecision.weight >= previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Load held because form broke down last time. Repeat with control before increasing weight." };
+  }
+
+  // RULE: PR-028 — maintain safe working load during a deload, never progress.
+  if ((input.readiness.deloadRequired || input.state.deloadRequested || input.competitionPhase === "taper") &&
+      previousWeight !== undefined && Number.isFinite(previousWeight) && previousWeight >= 0 &&
+      weightDecision.weight !== undefined && weightDecision.weight > previousWeight) {
+    weightDecision = { weight: previousWeight, reason: input.competitionPhase === "taper" ? "Taper — working load held; no progression." : "Deload — working load held; no progression." };
+  }
+
+  // RULE: PR-021 — power advances through velocity/complexity, not RPE load chasing.
+  if (graphMeta.isPowerSlot && previousWeight !== undefined && weightDecision.weight !== undefined && weightDecision.weight > previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Power load held — preserve explosive output rather than adding load from RPE undershoot." };
+  }
+  if (graphMeta.isPowerSlot && previousWeight !== undefined && (input.performance?.lastRPE ?? 0) > 6) {
+    const reduced = Math.max(0, previousWeight - 2.5);
+    weightDecision = { weight: Math.min(weightDecision.weight ?? reduced, reduced), reason: "Power effort exceeded RPE 6 — reduce load and preserve speed." };
+  }
+
+  // RULE: RG-014 — amber strength work uses controlled tempo and reduced load.
+  if (graphMeta.category === "strength" && d.readinessTier === "amber") {
+    prescription.tempo = "41X1";
+    if (previousWeight !== undefined && weightDecision.weight !== undefined) {
+      const cap = Math.floor(previousWeight * 0.95 / 2.5) * 2.5;
+      if (weightDecision.weight > cap) {
+        weightDecision = { weight: cap, reason: "Load reduced for amber readiness — controlled tempo and movement quality." };
+      }
+    }
+  }
+  // RULE: PR-003 — final cap after goal and history modifiers.
+  if ((d.trainingAge === "beginner" || d.readinessTier === "amber") && graphMeta.category === "strength") {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 7, 7);
+  }
+  if (d.painSeverity >= 4 && (graphMeta.category === "strength" || graphMeta.category === "accessory")) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 6);
+  }
+  // RULE: RG-015 — final intensity cap after goal-specific adjustments.
+  if (d.readinessTier === "red" && (graphMeta.category === "strength" || graphMeta.category === "accessory")) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 6);
+  }
+
   if (weightDecision.weight !== undefined) {
     prescription.targetWeight = weightDecision.weight;
+  } else if (graphMeta.category === "strength" || graphMeta.category === "accessory") {
+    prescription.notes = `${prescription.notes ?? ""} Establish working weight from RPE if external load is required.`.trim();
   }
 
   if (weightDecision.reason) {
+    prescription.loadReason = weightDecision.reason;
     prescription.progressionNotes = `${prescription.progressionNotes ?? ""} ${weightDecision.reason}`.trim();
     prescription.notes = `${prescription.notes ?? ""} ${weightDecision.reason}`.trim();
   }
@@ -712,20 +762,117 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.notes = `${prescription.notes ?? ""} Volume reduced around reported pain — quality over quantity.`.trim();
   }
 
-  if (d.readinessTier === "red" && graphMeta.isConditioningSlot) {
-    if (prescription.duration) {
-      const match = prescription.duration.match(/(\d+)/);
-      if (match) {
-        const mins = Math.max(10, Math.round(Number(match[1]) * 0.7));
-        prescription.duration = `${mins} min`;
+  // M048–M050: specific observed quality issues require a prescription response.
+  const issues = input.performance?.lastMovementIssues ?? [];
+  if (issues.length > 0) {
+    if (graphMeta.category === "strength" || graphMeta.category === "accessory") {
+      prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 6);
+      if (issues.includes("control") || issues.includes("position") || issues.includes("stability")) {
+        prescription.tempo = "3111";
       }
     }
-    prescription.notes = `${prescription.notes ?? ""} Conditioning shortened — aerobic flush only.`.trim();
+    if (issues.includes("repeatability") && prescription.sets !== undefined && prescription.sets > 1) {
+      prescription.sets = Math.max(1, prescription.sets - 1);
+    }
+    if (issues.includes("range_of_motion")) {
+      prescription.notes = `${prescription.notes ?? ""} Use only controlled, comfortable range; do not force depth.`.trim();
+    }
+    if (issues.includes("pain_free")) {
+      prescription.notes = `${prescription.notes ?? ""} Pain was reported last time; stop if pain returns or increases, and choose a comfortable regression.`.trim();
+    }
+    prescription.notes = `${prescription.notes ?? ""} Prior movement-quality issue — restore control before progressing.`.trim();
   }
 
-  if (!prescription.estimatedMinutes) {
+  // RULE: MB-016 — mobility is controlled, never explosive.
+  if (graphMeta.category === "mobility") {
+    if (prescription.tempo?.includes("X")) prescription.tempo = "3111";
+    prescription.notes = `${prescription.notes ?? ""} Move slowly through comfortable, controlled range.`.trim();
+  }
+
+  // RULE: CD-001, CD-004, CD-006, CD-007, CD-015 — steady aerobic work is
+  // one timed block, not several repetitions of the entire duration.
+  if (graphMeta.isConditioningSlot && !graphMeta.isPowerSlot) {
+    const capacityMission = input.mission?.intent === "develop_capacity" ||
+      input.requirement.intent === "develop_capacity";
+    if (capacityMission || d.readinessTier !== "green" || input.readiness.deloadRequired || input.state.deloadRequested) {
+      const normalMinutes = Number(template.duration?.match(/^(\d+)\s*min$/i)?.[1] ?? 20);
+      const readinessMultiplier = d.readinessTier === "red" ? 0.7 : d.readinessTier === "amber" ? 0.75 : 1;
+      let minutes = Math.max(1, Math.round(normalMinutes * readinessMultiplier));
+      if (d.availableMinutes < 60) minutes = Math.min(minutes, Math.max(1, Math.floor(d.availableMinutes * 0.35)));
+      prescription.duration = `${minutes} min`;
+      const recoveryCap = d.readinessTier === "red" || d.deloadRequired ? 4 : 6;
+      prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, recoveryCap);
+      prescription.density = "low";
+      prescription.coachingNotes = "Steady aerobic pace. Stay in zone 2; reduce effort if breathing becomes strained.";
+      prescription.notes = `${prescription.notes ?? ""} ${prescription.coachingNotes}`.trim();
+    }
+    if (prescription.duration) {
+      prescription.sets = undefined;
+      prescription.reps = undefined;
+      prescription.estimatedMinutes = estimateMinutes(prescription);
+    }
+  }
+
+  // RULE: PW-006, PW-007, PW-020 — enforce after all goal overrides.
+  if (d.soreness > 7 && /^[4-9]/.test(prescription.tempo ?? "")) {
+    prescription.tempo = "3" + prescription.tempo!.slice(1);
+    prescription.notes = `${prescription.notes ?? ""} Eccentric duration limited due to high soreness.`.trim();
+  }
+  if (graphMeta.isPowerSlot) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "green" ? 6 : 5);
+    // Preserve longer recovery already prescribed for performance work.
+    const rest = prescription.rest ?? "";
+    const minimumSeconds = d.readinessTier === "green" ? 90 : 120;
+    const firstNumber = Number(rest.match(/\d+/)?.[0] ?? 0);
+    const seconds = rest.includes("min") ? firstNumber * 60 : firstNumber;
+    if (seconds < minimumSeconds) prescription.rest = d.readinessTier === "green" ? "90 sec" : "2 min";
+    if (d.readinessTier === "amber" && prescription.sets !== undefined) prescription.sets = Math.min(3, prescription.sets);
     prescription.estimatedMinutes = estimateMinutes(prescription);
   }
+
+  // RULE: PR-028. Reduce working sets after goal-specific overrides, without
+  // undoing stronger pain or recovery limits. Preparation remains intact.
+  if ((input.readiness.deloadRequired || input.state.deloadRequested || input.competitionPhase === "taper") &&
+      graphMeta.category !== "warmup" && input.requirement.componentKind !== "warmup" &&
+      !FLOW_PREP_IDS.has(input.exercise.id)) {
+    if (prescription.sets !== undefined) {
+      prescription.sets = Math.max(1, Math.round(prescription.sets * 0.7));
+    } else {
+      const minutes = prescription.duration?.match(/^(\d+)\s*min$/i);
+      if (minutes) prescription.duration = `${Math.max(1, Math.round(Number(minutes[1]) * 0.7))} min`;
+    }
+    const reducedPhase = input.competitionPhase === "taper" ? "Competition taper" : "Deload";
+    prescription.progressionNotes = `${reducedPhase} — no progression today. Pain and excessive effort may require further regression.`;
+    prescription.notes = `${prescription.notes ?? ""} ${reducedPhase}: working volume reduced by approximately 30% (whole sets); safety limits take priority.`.trim();
+    prescription.estimatedMinutes = estimateMinutes(prescription);
+  }
+
+  if (input.competitionPhase === "taper" && ["strength", "accessory", "skill"].includes(graphMeta.category)) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 7);
+  }
+
+  // RULE: PR-007 — when another prescription variable changes, hold load.
+  // A safer prescription can change multiple variables; never restore an old
+  // unsafe volume or rest interval just to enable a weight increase.
+  const previousPrescription = input.performance?.lastPrescription;
+  if (previousWeight !== undefined && prescription.targetWeight !== undefined &&
+      prescription.targetWeight > previousWeight) {
+    const changedVariable = previousPrescription && (["sets", "reps", "tempo", "duration", "rest"] as const)
+      .find(key => previousPrescription[key] !== prescription[key]);
+    if (changedVariable) {
+      prescription.targetWeight = previousWeight;
+      const priorReason = prescription.loadReason;
+      prescription.loadReason = `Load held — ${changedVariable} changed; progress one variable at a time.`;
+      prescription.progressionNotes = `${profile.progressionNote} ${prescription.loadReason}`;
+      prescription.notes = `${priorReason ? (prescription.notes ?? "").replace(priorReason, "").trim() : prescription.notes ?? ""} ${prescription.loadReason}`.trim();
+    } else if (previousPrescription?.targetRPE !== undefined && prescription.targetRPE !== undefined) {
+      // Do not increase both the load and the intended effort target.
+      prescription.targetRPE = Math.min(prescription.targetRPE, previousPrescription.targetRPE);
+    }
+  }
+
+  // Recalculate after final volume, duration and rest mutations.
+  prescription.estimatedMinutes = estimateMinutes(prescription);
 
   const missionLabel = input.mission?.name ?? input.requirement.intent;
   const selectionReason =
@@ -737,6 +884,10 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     exercise: input.exercise,
     prescription,
     selectionReason,
+    preparation: input.requirement.componentKind === "warmup" || input.requirement.componentKind === "prep",
+    slotPriority: input.requirement.priority === "optional" ? "optional" :
+      ["strength", "upper_push", "upper_pull", "power", "sprint", "conditioning"].includes(input.requirement.componentKind ?? "") ? "primary" :
+      ["accessory", "core", "carry", "single_leg"].includes(input.requirement.componentKind ?? "") ? "accessory" : "secondary",
   };
 }
 
@@ -781,6 +932,7 @@ export function prescribeExerciseLegacy({
   mission,
   performance,
   blueprintId = "strength",
+  competitionPhase,
 }: {
   exercise: Exercise;
   athlete: Athlete;
@@ -789,6 +941,7 @@ export function prescribeExerciseLegacy({
   mission?: PrescriptionExerciseInput["mission"];
   performance?: PrescriptionExerciseInput["performance"];
   blueprintId?: BlueprintId;
+  competitionPhase?: PrescriptionExerciseInput["competitionPhase"];
 }): SessionExercise {
   return prescribeExercise({
     blueprintId,
@@ -806,5 +959,6 @@ export function prescribeExerciseLegacy({
     readiness,
     mission,
     performance,
+    competitionPhase,
   });
 }

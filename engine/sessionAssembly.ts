@@ -134,6 +134,19 @@ function tagWorkoutPhases(exercises: SessionExercise[]): SessionExercise[] {
 
 
 
+// RULE: PW-001 — preserve relative order within each group.
+export function orderFreshPower(exercises: SessionExercise[]): SessionExercise[] {
+  const priority = (entry: SessionExercise): number => {
+    if (entry.sessionPhase === "recovery") return 3;
+    if (entry.exercise.category === "warmup" ||
+        ["raise", "activate", "mobilize"].includes(entry.sessionPhase ?? "")) return 0;
+    if (entry.exercise.category === "power" || entry.exercise.category === "skill" ||
+        entry.exercise.movementPattern === "sprint") return 1;
+    return 2;
+  };
+  return [...exercises].sort((a, b) => priority(a) - priority(b));
+}
+
 function dedupeExercises(exercises: SessionExercise[]): SessionExercise[] {
 
   const seen = new Set<string>();
@@ -332,7 +345,7 @@ export function assembleSessionExercises({
 
     primaryPatterns,
 
-    excludeIds: painIds,
+    excludeIds: new Set([...painIds, ...tagged.map(entry => entry.exercise.id)]),
 
   });
 
@@ -345,6 +358,7 @@ export function assembleSessionExercises({
     ...entry,
 
     sessionPhase: "activate" as SessionPhase,
+    preparation: true,
 
   }));
 
@@ -352,9 +366,9 @@ export function assembleSessionExercises({
 
   let combined = [
 
-    ...prep.exercises,
-
     ...painTagged,
+
+    ...prep.exercises,
 
     ...tagged.filter((e) => !painIds.has(e.exercise.id)),
 
@@ -362,7 +376,7 @@ export function assembleSessionExercises({
 
 
 
-  combined = dedupeExercises(combined);
+  combined = orderFreshPower(dedupeExercises(combined));
 
 
 
@@ -458,47 +472,9 @@ export function assembleFoundationSessionExercises({
 
 
 
-  const tagged = exercises.map((entry) => {
+  const hasRaise = exercises.some((e) => e.sessionPhase === "raise");
 
-    if (entry.foundationSlot) {
-
-      const phase: SessionPhase =
-
-        entry.exercise.category === "warmup" ||
-
-        entry.exercise.category === "mobility"
-
-          ? entry.exercise.movementPattern === "locomotion"
-
-            ? "raise"
-
-            : "activate"
-
-          : entry.exercise.category === "conditioning"
-
-            ? "conditioning"
-
-            : entry.exercise.category === "strength" ||
-
-                entry.exercise.category === "power"
-
-              ? "train"
-
-              : "recovery";
-
-      return { ...entry, sessionPhase: phase };
-
-    }
-
-    return entry;
-
-  });
-
-
-
-  const hasRaise = tagged.some((e) => e.sessionPhase === "raise");
-
-  const primaryPatterns = inferPrimaryPatterns(tagged);
+  const primaryPatterns = inferPrimaryPatterns(exercises);
 
 
 
@@ -514,7 +490,7 @@ export function assembleFoundationSessionExercises({
 
     excludeIds: new Set([
 
-      ...tagged.map((e) => e.exercise.id),
+      ...exercises.map((e) => e.exercise.id),
 
       ...painIds,
 
@@ -524,7 +500,7 @@ export function assembleFoundationSessionExercises({
 
 
 
-  const extraPrep = hasRaise ? prep.exercises.slice(1) : prep.exercises;
+  const extraPrep = hasRaise ? prep.exercises.filter(entry => entry.sessionPhase !== "raise") : prep.exercises;
 
   if (extraPrep.length > 0) {
 
@@ -545,14 +521,15 @@ export function assembleFoundationSessionExercises({
     ...entry,
 
     sessionPhase: "activate" as SessionPhase,
+    preparation: true,
 
   }));
 
 
 
-  let combined = [...tagged, ...extraPrep, ...painTagged];
+  let combined = [...painTagged, ...exercises, ...extraPrep];
 
-  combined = dedupeExercises(combined);
+  combined = orderFreshPower(dedupeExercises(combined));
 
 
 

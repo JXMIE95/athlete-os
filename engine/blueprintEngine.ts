@@ -12,6 +12,8 @@ import type {
   BlueprintSwitchTrigger,
 } from "../types/blueprint";
 import type { BlueprintId } from "../types/movement";
+import type { AthleteOnboardingSnapshot } from "../types/athleteProgress";
+import { shouldUseFoundationWeek } from "./foundationWeekProgress";
 import { calculateReadiness } from "./readiness";
 
 const ALL_BLUEPRINTS: BlueprintId[] = [
@@ -450,7 +452,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
   const reasons: BlueprintDecisionReason[] = [];
   const messages: string[] = [];
   const warnings: string[] = [];
-  const readiness = calculateReadiness(state);
+  const readinessStatus = input.readinessStatus ?? calculateReadiness(state).status;
   const pain = maxPainSeverity(state);
   const sport = input.sport ?? "none";
 
@@ -488,9 +490,9 @@ function resolveCandidate(input: BlueprintDecisionInput): {
     };
   }
 
-  let candidate = goalCandidate(athlete, sport);
+  let candidate = input.foundationBlueprintId ?? goalCandidate(athlete, sport);
 
-  if (athlete.goals.includes("lose_fat")) {
+  if (athlete.goals.includes("lose_fat") && (!input.foundationBlueprintId || candidate === "fat-loss")) {
     candidate = applyFatLossPreservation(
       "fat-loss",
       athlete,
@@ -503,7 +505,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
       reasons,
       messages,
       "goal_routing",
-      `Primary goal routes to ${candidate.replace(/-/g, " ")} strategy.`
+      `${input.foundationBlueprintId ? "Foundation Week" : "Primary goal"} routes to ${candidate.replace(/-/g, " ")} strategy.`
     );
   }
 
@@ -515,7 +517,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
   const perfResult = applyPerformanceGuard(
     candidate,
     input,
-    readiness.status,
+    readinessStatus,
     pain,
     reasons,
     messages
@@ -530,7 +532,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
   const readinessResult = applyReadinessDowngrade(
     candidate,
     input,
-    readiness.status,
+    readinessStatus,
     reasons,
     messages
   );
@@ -539,7 +541,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
   candidate = applyLongevityModifier(
     candidate,
     input,
-    readiness.status,
+    readinessStatus,
     reasons,
     messages
   );
@@ -547,6 +549,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
 
   // Hybrid default for capable generalists without explicit goal
   if (
+    !input.foundationBlueprintId &&
     athlete.goals.length === 0 &&
     athlete.trainingAge === "advanced" &&
     candidate === "strength"
@@ -560,7 +563,7 @@ function resolveCandidate(input: BlueprintDecisionInput): {
     candidate = "hybrid";
   }
 
-  if (athlete.age >= 55 && candidate === "performance" && readiness.status !== "green") {
+  if (athlete.age >= 55 && candidate === "performance" && readinessStatus !== "green") {
     candidate = "longevity";
     pushReason(
       reasons,
@@ -594,7 +597,7 @@ export function getBlueprintPriorityScores(
   input: BlueprintDecisionInput
 ): BlueprintPriorityScores {
   const { athlete, state } = input;
-  const readiness = calculateReadiness(state);
+  const readinessStatus = input.readinessStatus ?? calculateReadiness(state).status;
   const pain = maxPainSeverity(state);
   const sport = input.sport ?? "none";
 
@@ -630,10 +633,10 @@ export function getBlueprintPriorityScores(
     }
   }
 
-  if (readiness.status === "green") {
+  if (readinessStatus === "green") {
     scores.performance = (scores.performance ?? 0) + 20;
     scores.hybrid = (scores.hybrid ?? 0) + 10;
-  } else if (readiness.status === "red") {
+  } else if (readinessStatus === "red") {
     scores.longevity = (scores.longevity ?? 0) + 25;
     scores["athletic-foundation"] = (scores["athletic-foundation"] ?? 0) + 20;
     scores.performance = (scores.performance ?? 0) - 30;
@@ -666,9 +669,9 @@ export function getBlueprintPriorityScores(
 }
 
 export function selectBlueprint(input: BlueprintDecisionInput): BlueprintAssignment {
-  const readiness = calculateReadiness(input.state);
+  const readinessStatus = input.readinessStatus ?? calculateReadiness(input.state).status;
   const resolved = resolveCandidate(input);
-  const candidateBeforeDowngrades = goalCandidate(
+  const candidateBeforeDowngrades = input.foundationBlueprintId ?? goalCandidate(
     input.athlete,
     input.sport ?? "none"
   );
@@ -708,7 +711,7 @@ export function selectBlueprint(input: BlueprintDecisionInput): BlueprintAssignm
     decisionReasons: resolved.reasons,
     candidateBlueprintId: candidateBeforeDowngrades,
     expressionLevel: expressionLevel(
-      readiness.status,
+      readinessStatus,
       Boolean(downgradedFrom || wasDowngraded)
     ),
   };
@@ -761,4 +764,19 @@ export function buildBlueprintDecisionInput(
     sport: "none",
     ...overrides,
   };
+}
+
+export function selectTrainingBlueprint(
+  athlete: Athlete,
+  state: AthleteState,
+  readinessStatus: BlueprintReadinessStatus,
+  onboarding: AthleteOnboardingSnapshot | undefined,
+  sessionsCompleted: number
+): BlueprintAssignment {
+  return selectBlueprint(buildBlueprintDecisionInput(athlete, state, {
+    readinessStatus,
+    foundationBlueprintId: shouldUseFoundationWeek(onboarding, sessionsCompleted)
+      ? onboarding?.blueprintId
+      : undefined,
+  }));
 }
