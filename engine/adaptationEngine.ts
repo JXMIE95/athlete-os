@@ -323,11 +323,18 @@ export function recommendBlueprintSwitch(
     const to = BLUEPRINT_DOWNGRADE_CHAIN[blueprintId];
     if (to && to !== blueprintId) {
       triggers.push("fatigue_downgrade");
-      reasons.push(
-        "Multiple weak sessions and elevated fatigue — temporary blueprint regression recommended."
-      );
+      const limitingFactors = [
+        ...(input.consecutiveWeakSessions >= 3 ? ["multiple weak sessions"] : []),
+        ...(adaptation.fatigue >= 75 ? ["elevated fatigue"] : []),
+        ...(unresolvedDebt >= 4 ? ["unresolved training debt"] : []),
+      ];
+      reasons.push(`Temporary blueprint regression recommended: ${limitingFactors.join(", ")}.`);
       return { shouldSwitch: true, from: blueprintId, to, triggers, reasons };
     }
+    // If already at the safest blueprint, maintain rather than upgrading
+    // despite fatigue, weak sessions or outstanding debt.
+    return { shouldSwitch: false, to: blueprintId, triggers: [],
+      reasons: ["Maintain current blueprint while recovery or training debt is addressed."] };
   }
 
   if (
@@ -696,7 +703,7 @@ function buildNextSessionRecommendations(
     });
   }
 
-  if (blueprintRec.shouldSwitch && BLUEPRINT_UPGRADE_CHAIN[blueprintRec.from ?? blueprintRec.to]) {
+  if (blueprintRec.shouldSwitch && blueprintRec.triggers.includes("strength_prerequisite")) {
     recs.push({
       kind: "blueprint_progression",
       message: blueprintRec.reasons[0] ?? "Blueprint progression recommended.",
@@ -833,7 +840,10 @@ export function processCompletedSession(
     messages.push(
       `Average RPE was ${summary.averageRPE} — we'll manage load carefully next session.`
     );
-  } else if (summary.averageRPE !== undefined && summary.averageRPE <= 6) {
+  } else if (summary.averageRPE !== undefined && summary.averageRPE <= 6 &&
+    !result.session.isDeloadSession && !result.session.isRecoverySession &&
+    resultWithSummary.readinessStatus === "green" && maxPainSeverity(input.postSessionState ?? state) < 4 &&
+    workSummary.completionRate === 1 && !exerciseOutcomes.some(o => !o.preparation && o.failedPrescription)) {
     messages.push(
       `Average RPE was ${summary.averageRPE} — load may increase where appropriate.`
     );
