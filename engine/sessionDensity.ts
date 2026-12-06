@@ -5,12 +5,12 @@ import type { SessionExercise } from "../types/sessionExercise";
 import type { AthleteState } from "../types/state";
 import type { SessionComponent } from "../types/sessionBlueprint";
 import type { ExercisePerformanceRecord } from "../types/sessionResult";
-import { findExerciseWithFallback, type ExerciseSearchCriteria } from "./exerciseSearch";
+import { findExercises, type ExerciseSearchCriteria } from "./exerciseSearch";
 import { prescribeExercise } from "./prescription";
 import type { ReadinessReport } from "./readiness";
 import { painContraindications } from "./painAdaptation";
-import { explosiveRestriction } from "./exerciseLimits";
-import { resolveExercise } from "./exerciseGraph";
+import { listedExerciseLookup } from "./exerciseLimits";
+import { graphJointStressOk, graphHasContraindication, resolveExercise } from "./exerciseGraph";
 import type { Contraindication } from "../types/exercise";
 
 export function estimateSessionMinutes(exercises: SessionExercise[]): number {
@@ -132,13 +132,33 @@ export function fillSessionToTimeBudget({
       category: slot.category,
     };
 
-    const { exercise: match } = findExerciseWithFallback(criteria);
-    if (!match || usedIds.has(match.id)) continue;
-    const graph = resolveExercise(match).graph;
-    if (explosiveRestriction(match, graph, state, readiness)) continue;
-    // Filler must never introduce high-intensity work via a relaxed category search.
-    if (["power", "skill", "conditioning"].includes(graph.prescriptionCategory) ||
-        ["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(match.movementPattern)) continue;
+    const lookup = listedExerciseLookup(athlete, state, readiness);
+    // RULE: ES-012, ES-024, ES-039. Search the remaining eligible pool instead
+    // of abandoning the slot when the first candidate is already in the session.
+    const eligible = (search: ExerciseSearchCriteria) => findExercises(search)
+      .filter(exercise => !usedIds.has(exercise.id) && Boolean(lookup(exercise.id)))
+      .filter(exercise => {
+        const graph = resolveExercise(exercise).graph;
+        return ["accessory", "mobility"].includes(graph.prescriptionCategory) &&
+          graph.difficulty <= (maxDifficulty ?? 5) &&
+          graphJointStressOk(graph, maxJointStress) &&
+          !graphHasContraindication(graph, base.excludeContraindications) &&
+          (readiness.status !== "amber" || graph.fatigueCost <= 50) &&
+          !["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern);
+      })
+      .sort((a, b) => resolveExercise(a).graph.fatigueCost - resolveExercise(b).graph.fatigueCost || a.difficulty - b.difficulty);
+    const attempts = [
+      { criteria, relaxed: "" },
+      { criteria: { ...criteria, intent: undefined }, relaxed: " (intent relaxed)" },
+      { criteria: { ...criteria, intent: undefined, category: undefined }, relaxed: " (intent and category relaxed)" },
+    ];
+    let match: ReturnType<typeof findExercises>[number] | undefined;
+    let relaxed = "";
+    for (const attempt of attempts) {
+      match = eligible(attempt.criteria)[0];
+      if (match) { relaxed = attempt.relaxed; break; }
+    }
+    if (!match) continue;
 
     const prescribed = prescribeExercise({
       exercise: match,
@@ -156,7 +176,7 @@ export function fillSessionToTimeBudget({
       ...prescribed,
       id: `${match.id}-filler-${fillersAdded}`,
       slotPriority: "filler",
-      selectionReason: `Added to fill today's ${state.availableMinutes}-minute session — ${slot.kind} support work.`,
+      selectionReason: `Added to fill today's ${state.availableMinutes}-minute session — ${slot.kind} support work${relaxed}.`,
     });
 
     estimated += addedMinutes;
