@@ -1,5 +1,5 @@
 import type { TrainingObjective } from "./objectives";
-import type { TrainingDebt } from "./trainingDebt";
+import type { TrainingDebt, MissedSessionRecord } from "./trainingDebt";
 import type {
   CompletedSessionResult,
   ExercisePerformanceRecord,
@@ -31,4 +31,6 @@ export type AthleteProgress = {
   /** Day→mission assignments for the current calendar week (updated on schedule changes). */
   weekSchedule?: WeekSchedule;
   objectiveWeekStart?: string;
+  /** Explicit dated missed-session events; optional for existing saved progress. */
+  missedSessions?: MissedSessionRecord[];
 };
