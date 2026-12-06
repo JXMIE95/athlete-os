@@ -1,6 +1,6 @@
 import type { CompletedSessionResult } from "../types/sessionResult";
 import type { MovementPattern } from "../types/movement";
-import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise, setCompletionFraction } from "../lib/sessionSets";
 import { canonicalPattern } from "../types/movement";
 
 function startOfWeek(date: Date): Date {
@@ -108,7 +108,7 @@ export function recentPatternStressFromHistory(
       if (isPreparationExercise(item)) continue;
       const expected = getSetCount(item.prescription);
       const completed = new Map((entry.setLogs[item.id] ?? []).filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected).map(log => [log.setNumber, log]));
-      const fraction = [...completed.values()].filter(log => log.quality !== "missed").length / expected;
+      const fraction = [...completed.values()].reduce((sum, log) => sum + setCompletionFraction(log, item.prescription), 0) / expected;
       if (fraction <= 0) continue;
       const pattern = canonicalPattern(item.exercise.movementPattern);
       stress[pattern] = (stress[pattern] ?? 0) + fraction;
