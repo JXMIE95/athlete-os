@@ -121,6 +121,7 @@ export default function SessionPage() {
       currentExercise: currentExercise.exercise,
       missionIntent: session.isRecoverySession ? "restore_recovery" as const : getBlueprintForMission(workout.decision.chosenObjective.id).mission,
       foundationWeekActive: Boolean(currentExercise.foundationSlot),
+      preventProgression: session.isDeloadSession || session.isRecoverySession,
       state: checkIn,
       readiness: workout.decision.readiness,
       athlete: athlete ?? getAthleteOrDefault(),
@@ -167,6 +168,7 @@ export default function SessionPage() {
           readiness,
           mission: workout.decision.chosenObjective,
           performance: progress.exercisePerformance[alternative.id],
+          competitionPhase: session.competitionPhase,
         })
       );
 
