@@ -3,6 +3,8 @@ import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import type { AthleteProgress } from "../types/athleteProgress";
+import { findExerciseById } from "../data/exerciseLibrary";
+import { selectExerciseForRequirement } from "./exerciseSelector";
 import { findProgressionSwapOptions } from "./exerciseSwap";
 import { getSetCount } from "../lib/sessionSets";
 import { buildSession } from "./sessionBuilder";
@@ -76,4 +78,23 @@ it.each([false, true])("limits a beginner's next variation to one eligible tier 
       expect(exercise.difficulty).toBeLessThanOrEqual(3);
     }
   }
+});
+
+it("prefers the documented safe regression after repeated excessive effort", () => {
+  const requirement = { id: "squat", pattern: "squat" as const, qualities: ["strength" as const],
+    intent: "develop_lower_force" as const, priority: "required" as const, rationale: "Working squat" };
+  const current = findExerciseById("front-squat")!;
+  const context = { athlete: { ...athlete, trainingAge: "advanced" as const }, state,
+    readiness: { score: 95, status: "green" as const, limitingFactors: [] },
+    blueprintId: "strength" as const, missionIntent: "develop_lower_force" as const,
+    exercisePerformance: { [current.id]: { exerciseId: current.id, lastCompletedAt: completedAt, sessionCount: 2, consecutiveOverTarget: 2 } } };
+  const result = selectExerciseForRequirement(requirement, context, { category: "strength" });
+  expect(result.exercise?.id).toBe("goblet-squat");
+  expect(result.reasons.join(" ")).toContain("regression after repeated excessive effort");
+  const excluded = selectExerciseForRequirement(requirement, { ...context, excludeExerciseIds: new Set(["goblet-squat"]) }, { category: "strength" });
+  expect(excluded.exercise?.id).not.toBe("goblet-squat");
+  const newer = selectExerciseForRequirement(requirement, { ...context, exercisePerformance: {
+    ...context.exercisePerformance, "goblet-squat": { exerciseId: "goblet-squat", lastCompletedAt: now.toISOString(), sessionCount: 1 },
+  } }, { category: "strength" });
+  expect(newer.topCandidates[0]?.factors).not.toContain("regression after repeated excessive effort");
 });
