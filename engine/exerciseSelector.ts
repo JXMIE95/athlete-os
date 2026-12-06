@@ -471,7 +471,9 @@ export function rankExerciseCandidates(
     .map(exercise => ({ exercise, record: context.exercisePerformance?.[exercise.id] }))
     .filter(entry => entry.record && Number.isFinite(Date.parse(entry.record.lastCompletedAt)))
     .sort((a, b) => Date.parse(b.record!.lastCompletedAt) - Date.parse(a.record!.lastCompletedAt))[0];
-  if (!recent?.record || recent.record.lastWorkIncomplete || (recent.record.consecutiveOverTarget ?? 0) < 2) return ranked;
+  if (!recent?.record) return ranked;
+  const qualityRegression = Boolean(recent.record.lastMovementIssues?.length);
+  if (!qualityRegression && (recent.record.lastWorkIncomplete || (recent.record.consecutiveOverTarget ?? 0) < 2)) return ranked;
   const source = recent.exercise;
   const graph = graphFor(source);
   const eligible = ranked.filter(entry => entry.exercise.id !== source.id &&
@@ -483,8 +485,13 @@ export function rankExerciseCandidates(
   const linked = links.map(id => eligible.find(entry => entry.exercise.id === id &&
     graphFor(entry.exercise).difficulty <= graph.difficulty)).find(Boolean);
   const easier = linked ?? eligible.find(entry => graphFor(entry.exercise).difficulty === graph.difficulty - 1);
-  if (!easier) return ranked;
-  const selected = { ...easier, factors: ["regression after repeated excessive effort", ...easier.factors] };
+  if (!easier) {
+    // Keep the original tool available for a controlled repeat where appropriate,
+    // but never recommend a harder variation after an explicit quality failure.
+    return qualityRegression ? ranked.filter(entry => graphFor(entry.exercise).difficulty <= graph.difficulty && noAdditionalJointStress(entry.exercise, source) &&
+      (!recent.record.lastMovementIssues?.includes("pain_free") || entry.exercise.id !== source.id)) : ranked;
+  }
+  const selected = { ...easier, factors: [qualityRegression ? "regression after observed movement-quality issue" : "regression after repeated excessive effort", ...easier.factors] };
   return [selected, ...ranked.filter(entry => entry.exercise.id !== selected.exercise.id)];
 }
 
