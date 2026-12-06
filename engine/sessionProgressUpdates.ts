@@ -94,7 +94,12 @@ export function summarizeDeliveredWork(session: TrainingSession, setLogs: Sessio
 
 /** A completed warm-up is not evidence that the mission itself was completed. */
 export function summarizeMissionWork(session: TrainingSession, setLogs: SessionSetLogs): SessionResultSummary {
-  return summarizeSession({ ...session, exercises: session.exercises.filter(entry => !isPreparationExercise(entry)) }, setLogs);
+  const working = session.exercises.filter(entry => !isPreparationExercise(entry) && entry.slotPriority !== "filler");
+  const summary = summarizeSession({ ...session, exercises: working }, setLogs);
+  const primary = working.filter(entry => entry.slotPriority === "primary");
+  if (!primary.length) return summary; // Older saved sessions lack role tags.
+  const primarySummary = summarizeSession({ ...session, exercises: primary }, setLogs);
+  return { ...summary, completionRate: Math.min(summary.completionRate, primarySummary.completionRate) };
 }
 
 export function missionCompletionRate(result: CompletedSessionResult): number {
