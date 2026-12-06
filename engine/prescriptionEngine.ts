@@ -772,6 +772,27 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     prescription.notes = `${prescription.notes ?? ""} Volume reduced around reported pain — quality over quantity.`.trim();
   }
 
+  // M048–M050: specific observed quality issues require a prescription response.
+  const issues = input.performance?.lastMovementIssues ?? [];
+  if (issues.length > 0) {
+    if (graphMeta.category === "strength" || graphMeta.category === "accessory") {
+      prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 6);
+      if (issues.includes("control") || issues.includes("position") || issues.includes("stability")) {
+        prescription.tempo = "3111";
+      }
+    }
+    if (issues.includes("repeatability") && prescription.sets !== undefined && prescription.sets > 1) {
+      prescription.sets = Math.max(1, prescription.sets - 1);
+    }
+    if (issues.includes("range_of_motion")) {
+      prescription.notes = `${prescription.notes ?? ""} Use only controlled, comfortable range; do not force depth.`.trim();
+    }
+    if (issues.includes("pain_free")) {
+      prescription.notes = `${prescription.notes ?? ""} Pain was reported last time; stop if pain returns or increases, and choose a comfortable regression.`.trim();
+    }
+    prescription.notes = `${prescription.notes ?? ""} Prior movement-quality issue — restore control before progressing.`.trim();
+  }
+
   // RULE: MB-016 — mobility is controlled, never explosive.
   if (graphMeta.category === "mobility") {
     if (prescription.tempo?.includes("X")) prescription.tempo = "3111";
