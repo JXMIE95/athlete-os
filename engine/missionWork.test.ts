@@ -1,3 +1,4 @@
+import { getExerciseTrend, formatExerciseTrendLine } from "../lib/exerciseHistory";
 import { describe, expect, it } from "vitest";
 import { prescribeExerciseLegacy } from "./prescriptionEngine";
 import { DEFAULT_ATHLETE } from "../data/athlete";
@@ -269,4 +270,17 @@ it("isolates load progression when the previous working prescription is known", 
   const modified = prescribeExerciseLegacy({ ...input, performance: { ...history, lastPrescription: { ...previous, sets: 1 } } }).prescription;
   expect(modified.targetWeight).toBe(40);
   expect(modified.loadReason).toContain("progress one variable at a time");
+});
+
+it("shows actual working history rather than ramp weights or unrecorded planned loads", () => {
+  const workout = session([entry("ramp", { rampSet: true }), entry("work", { prescription: { sets: 2, targetWeight: 50 } })]);
+  const setLogs = { ramp: [log(1, 20)], work: [{ ...log(1), actualWeight: undefined, targetWeight: 50, actualRPE: 6 }] };
+  const result = { id: "trend", completedAt: date, session: workout, objectiveId: "lower-force", objectiveName: "Lower force", setLogs, summary: summarizeSession(workout, setLogs) };
+  const entries = getExerciseTrend(exercise.id, [{ ...result, completedAt: "invalid" }, { ...result, completedAt: "2026-07-17T10:00:00Z" }, result], 3, new Date(date));
+  expect(entries).toHaveLength(1);
+  expect(entries[0].weight).toBeUndefined();
+  expect(entries[0].rpe).toBe(6);
+  expect(entries[0].incomplete).toBe(true);
+  expect(formatExerciseTrendLine(entries)).not.toContain("50kg");
+  expect(formatExerciseTrendLine(entries)).not.toContain("20kg");
 });
