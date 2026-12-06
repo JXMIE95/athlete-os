@@ -8,6 +8,7 @@ import type { Goal } from "../types/athlete";
 
 import type { TrainingObjective } from "../types/objectives";
 
+import { activeCompetitionTarget } from "../types/competition";
 import type { CompetitionPhase, CompetitionTarget } from "../types/competition";
 
 import type { AthleteProgress } from "../types/athleteProgress";
@@ -856,7 +857,7 @@ export function ensureWeeklyObjectives(
   progress = recorded;
   const reasons: string[] = missedChanged ? ["Missed scheduled training recorded — priority carried forward without adding volume."] : [];
 
-  const competition = progress.onboarding?.competition;
+  const competition = activeCompetitionTarget(progress.onboarding?.competition, now);
 
   const trainingDays = Math.max(2, athlete.trainingDays.length);
 
