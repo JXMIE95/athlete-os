@@ -253,3 +253,20 @@ describe("actual timed work and primary mission evidence", () => {
     expect(summarizeMissionWork(workout, { primary: [log(1)], filler: [log(1, 40, "missed")] }).completionRate).toBe(1);
   });
 });
+
+it("isolates load progression when the previous working prescription is known", () => {
+  const readiness = { score: 95, status: "green" as const, limitingFactors: [] };
+  const athlete = { ...DEFAULT_ATHLETE, trainingAge: "advanced" as const, goals: ["athletic_performance" as const] };
+  const state = structuredClone(TODAY_STATE);
+  for (const area of Object.values(state.pain)) { area.hasPain = false; area.severity = 0; }
+  const input = { athlete, state, readiness, exercise, blueprintId: "strength" as const };
+  const previous = prescribeExerciseLegacy(input).prescription;
+  const history = { exerciseId: exercise.id, lastCompletedAt: date, sessionCount: 3,
+    lastWeight: 40, lastTargetRPE: 7, lastRPE: 5, lastPrescription: previous };
+  const raised = prescribeExerciseLegacy({ ...input, performance: history }).prescription;
+  expect(raised.targetWeight).toBe(45);
+  expect(raised.targetRPE).toBeLessThanOrEqual(previous.targetRPE!);
+  const modified = prescribeExerciseLegacy({ ...input, performance: { ...history, lastPrescription: { ...previous, sets: 1 } } }).prescription;
+  expect(modified.targetWeight).toBe(40);
+  expect(modified.loadReason).toContain("progress one variable at a time");
+});
