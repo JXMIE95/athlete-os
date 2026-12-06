@@ -29,6 +29,7 @@ import {
   graphHasContraindication,
   graphHasEquipment,
   graphJointStressOk,
+  graphMeetsRequirementStress,
   graphMatchesBlueprint,
   graphMatchesIntent,
   graphPatternMatches,
@@ -226,7 +227,7 @@ function scoreExercise(
     return { exercise, score: -1000, factors: ["contraindicated"] };
   }
 
-  if (!jointStressOk(graph, context.maxJointStress)) {
+  if (!jointStressOk(graph, context.maxJointStress) || !graphMeetsRequirementStress(graph, requirement.maxJointStress)) {
     return { exercise, score: -1000, factors: ["joint stress too high"] };
   } else {
     score += 8;
