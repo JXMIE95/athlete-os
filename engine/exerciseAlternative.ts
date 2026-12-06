@@ -3,7 +3,7 @@ import type { Equipment, Exercise, JointStress } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
 import type { AthleteState } from "../types/state";
 import { painContraindications } from "./painAdaptation";
-import { deriveExerciseSelectionLimits, listedExerciseLookup } from "./exerciseLimits";
+import { deriveExerciseSelectionLimits, listedExerciseLookup, noAdditionalJointStress } from "./exerciseLimits";
 import { resolveExercise } from "./exerciseGraph";
 import { calculateReadiness, type ReadinessReport } from "./readiness";
 import { EXERCISES } from "../data/exerciseLibrary";
@@ -122,7 +122,7 @@ export function findAlternativeOptions({
   };
 
   const candidates = findExercises(criteria).filter(exercise => !exclude.has(exercise.id) && Boolean(lookup(exercise.id)) &&
-    exercise.intents.some(intent => currentExercise.intents.includes(intent)));
+    exercise.intents.some(intent => currentExercise.intents.includes(intent)) && noAdditionalJointStress(exercise, currentExercise));
   const regression = hasActivePain(state) || readiness.status !== "green" || readiness.deloadRequired || state.deloadRequested;
   if (!regression) return candidates;
   // RULE: RG-006, RG-007 — prefer safe documented regressions, then easier variants.
