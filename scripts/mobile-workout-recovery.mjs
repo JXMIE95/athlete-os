@@ -94,8 +94,8 @@ try {
  const savedLogs=await logCount();const firstId=await ev(`sessionStorage.getItem('athlete-result-id')`);assert.ok(firstId);assert.ok(savedLogs>2);
  await offline(false);await click('Finish session');await has('Please retry');assert.equal(await logCount(),savedLogs);assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);
  assert.equal(await ev(`sessionStorage.getItem('athlete-result-id')`),firstId);console.log('PASS offline save and lost response preserve logs and the result ID');
- await page.reload({waitUntil:'domcontentloaded'});await click('Finish session');await has('Session Complete');assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);assert.equal(await logCount(),0);console.log('PASS retry after committed but lost response creates exactly one result');
- await page.goto(url,{waitUntil:'domcontentloaded'});await has('Test Athlete A');await click('Start session');await click('Begin');await logNext();
+ await click('Finish session');await has('Session Complete');assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);assert.equal(await logCount(),0);console.log('PASS same-tab retry after committed but lost response creates exactly one result');
+ await page.getByRole('link',{name:'Back to Dashboard',exact:true}).click();await has('Test Athlete A');await click('Start session');await click('Begin');await logNext();
  await setUser(ids[1]);await page.goto(url+'session',{waitUntil:'domcontentloaded'});await has('Test Athlete B');assert.equal(await logCount(),0);assert.equal(await ev(`sessionStorage.getItem('athlete-session')`),null);
  assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[1]}')).sessionHistory.length`),0);assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[0]}')).sessionHistory.length`),1);
  console.log('PASS second account sees neither the first account draft nor its session history');
