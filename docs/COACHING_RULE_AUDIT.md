@@ -99,8 +99,8 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | RG-003 | Fatigue Modifies Accessories First | Unverified | — |
 | RG-004 | Never Regress Entire Session for One Failure | Partial | Incomplete/form-broken working exercise holds its own load; completed other exercises retain their individual history. missionWork.test.ts and progressionJourney.test.ts passed CI #395. Complete multi-slot prescription comparison remains outstanding. |
 | RG-005 | Replace Don't Delete | Unverified | — |
-| RG-006 | Regression Chain First Option | Unverified | — |
-| RG-007 | Difficulty Step Down | Unverified | — |
+| RG-006 | Regression Chain First Option | Partial | exerciseSelector.ts prioritises the first eligible linked regression after two consecutive excessive-effort exposures; progressionJourney.test.ts verifies front squat to goblet squat, exclusion and newer evidence; CI #419 passed. Other triggers and library families require review. |
+| RG-007 | Difficulty Step Down | Partial | exerciseSelector.ts attempts next lower difficulty when linked regression cannot be selected, preserving pattern/category and joint stress; exclusion case tested CI #419, exact fallback-tier assertion still outstanding. |
 | RG-008 | ROM Regression Shorter Before Lighter | Unverified | — |
 | RG-009 | Isometric Regression Under Pain | Unverified | — |
 | RG-010 | Landmine Goblet Regression Shoulder | Unverified | — |
@@ -135,26 +135,26 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | ES-009 | Rank By Hypertrophy Value | Unverified | — |
 | ES-010 | Rank By Power Value | Unverified | — |
 | ES-011 | Rank By Mobility Value | Unverified | — |
-| ES-012 | Rank By Recovery Cost | Unverified | — |
+| ES-012 | Rank By Recovery Cost | Partial | sessionDensity.ts now filters amber filler fatigueCost <=50 and ranks by lower fatigue; targeted sessionTimeBudget.test.ts pending validation. |
 | ES-013 | Exclude Contraindicated Exercises | Unverified | — |
 | ES-014 | Category Filter When Blueprint Specifies | Unverified | — |
 | ES-015 | Category Relaxation Second Fallback Step | Unverified | — |
 | ES-016 | Primary Goal Filter Optional | Unverified | — |
 | ES-017 | Weak Link Tissue Bias Lower Body | Unverified | — |
 | ES-018 | Weak Link Tissue Bias Upper Body | Unverified | — |
-| ES-019 | No Library Exercise Without Metadata | Unverified | — |
+| ES-019 | No Library Exercise Without Metadata | Partial | exerciseLibraryAudit.test.ts verified unique IDs, resolved references, required metadata and numerical ranges for 720 entries (CI #419). Four self-links removed, strict link test pending; semantic coaching accuracy and 618 cross-pattern links require review. |
 | ES-020 | Same Intent Equipment Swap | Partial | Same-pattern and intent bodyweight substitution verified in progressionJourney.test.ts and listedExercises.test.ts, CI #399. Full equipment class and linked-first ranking across library unverified. |
 | ES-021 | Joint Friendly Variant Preference Under Pain | Unverified | — |
 | ES-022 | Duplicate Pattern Different Category Allowed | Unverified | — |
 | ES-023 | Filler Pool Mission Specific | Unverified | — |
-| ES-024 | Skip Filler If ID Used | Unverified | — |
+| ES-024 | Skip Filler If ID Used | Partial | sessionDensity.ts searches unused candidates rather than skipping whole filler slot; targeted duplicate exclusion test pending validation. |
 | ES-025 | Intent Develop Lower Force | Unverified | — |
 | ES-026 | Intent Develop Upper Force | Unverified | — |
 | ES-027 | Intent Develop Power | Unverified | — |
 | ES-028 | Intent Develop Capacity | Unverified | — |
 | ES-029 | Intent Improve Mobility | Unverified | — |
 | ES-030 | Popularity Not A Filter | Unverified | — |
-| ES-031 | Curated Library Size Cap | Unverified | — |
+| ES-031 | Curated Library Size Cap | Partial | Library contains 720 exercises, exceeding documented target 200–300 (CI #419). Preserve curated content pending individual review; no automatic deletion. |
 | ES-032 | Alternatives Same Intent | Partial | Equipment and dislike alternatives require shared original intent; equipment substitution verified CI #399. Full linked alternative library and all callers still need coverage. |
 | ES-033 | Higher Difficulty Never Auto Selected First | Unverified | — |
 | ES-034 | Sled Exercise When Sled Available | Unverified | — |
@@ -162,7 +162,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | ES-036 | Medicine Ball Throw Requires Equipment | Unverified | — |
 | ES-037 | Barbell Strength Default Advanced | Unverified | — |
 | ES-038 | Exercise Must Earn Library Place | Unverified | — |
-| ES-039 | Filler Fatigue Score Cap Green | Unverified | — |
+| ES-039 | Filler Fatigue Score Cap Green | Partial | sessionDensity.ts ranks eligible green fillers by ascending fatigue cost, preserving intent/category preference; targeted green threshold test outstanding. |
 | ES-040 | Selection Reason References Rank Basis | Unverified | — |
 | FM-001 | Green Readiness Full Session | Unverified | — |
 | FM-002 | Amber Readiness Reduce Accessories | Unverified | — |
