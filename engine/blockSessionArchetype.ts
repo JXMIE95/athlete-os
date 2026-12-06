@@ -104,30 +104,17 @@ const ZONE2_ARCHETYPES: ArchetypeModifier[] = [
     apply: (components) => components,
   },
   {
-    label: "Tempo intervals",
-    note: "Block week adds controlled tempo work on top of aerobic base.",
+    label: "Aerobic pacing",
+    note: "Block week rehearses sustainable aerobic pacing.",
     apply: (components) =>
       components.map((c) =>
         c.kind === "conditioning" ? { ...c, optional: false } : c
       ),
   },
   {
-    label: "Speed endurance",
-    note: "Block week introduces short speed bursts within aerobic sessions.",
-    apply: (components) => {
-      const hasSprint = components.some((c) => c.movementPattern === "sprint");
-      if (hasSprint) return components;
-      return [
-        ...components,
-        {
-          kind: "sprint",
-          movementPattern: "sprint",
-          category: "skill",
-          searchIntent: "improve_skill",
-          optional: true,
-        },
-      ];
-    },
+    label: "Aerobic consistency",
+    note: "Block week consolidates steady aerobic exposure; speed belongs to the power mission.",
+    apply: components => components,
   },
 ];
 
