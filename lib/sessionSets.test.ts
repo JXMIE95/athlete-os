@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstUnloggedSet, countLoggedSets, initialRepCount } from "./sessionSets";
+import { firstUnloggedSet, countLoggedSets, initialRepCount, prescribedRestMinutes, prescribedDurationMinutes, estimatePrescriptionMinutes, getSetCount } from "./sessionSets";
 
 const plan = [
   { id: "a", prescription: { sets: 3 } },
@@ -37,4 +37,24 @@ it("does not concatenate rep ranges or unilateral instructions into a number", (
   expect(initialRepCount("8–12")).toBe("");
   expect(initialRepCount("5 each side")).toBe("");
   expect(initialRepCount("8")).toBe("8");
+});
+
+describe("prescription time estimates", () => {
+  it("allows the full prescribed rest range, rather than its lower bound", () => {
+    expect(prescribedRestMinutes("2-3 min")).toBe(3);
+    expect(prescribedRestMinutes("60–90 sec")).toBe(1.5);
+    expect(estimatePrescriptionMinutes({ sets: 3, reps: "6", rest: "2-3 min" })).toBe(9);
+  });
+  it("includes both sides, repeated timed holds and timed intervals", () => {
+    expect(prescribedDurationMinutes("2 min per side")).toBe(4);
+    expect(prescribedDurationMinutes("8 × 1 min on / 1 min off")).toBe(16);
+    expect(prescribedDurationMinutes("20-30 min zone 2")).toBe(30);
+    expect(estimatePrescriptionMinutes({ sets: 3, duration: "45 sec", rest: "30 sec" })).toBe(4);
+    expect(estimatePrescriptionMinutes({ sets: 2, reps: "12/side", tempo: "3111", rest: "1 min" })).toBe(6);
+    expect(estimatePrescriptionMinutes({ duration: "20-30 min zone 2" })).toBe(30);
+  });
+  it("does not allow malformed set counts to make the logger unbounded", () => {
+    for (const sets of [NaN, Infinity, -1, 0]) expect(getSetCount({ sets })).toBe(1);
+    expect(getSetCount({ sets: 3.5 })).toBe(3);
+  });
 });
