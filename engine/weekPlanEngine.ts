@@ -5,7 +5,7 @@ import type { TrainingObjective } from "../types/objectives";
 import type { AthleteState } from "../types/state";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { Prescription } from "../types/prescription";
-import type { CompetitionTarget } from "../types/competition";
+import type { CompetitionTarget, CompetitionPhase } from "../types/competition";
 import { DAY_LABELS, activeCompetitionTarget } from "../types/competition";
 import { buildWeeklyObjectivesFromGoals, sortObjectivesByPriority } from "./objectivePlanner";
 import { recordMissedScheduledSessions, activeMissedSessions } from "./missedSessionEvents";
@@ -66,6 +66,7 @@ export type WeekPlanDay = {
   duration: number;
   exercises: WeekPlanExercise[];
   status: WeekPlanDayStatus;
+  competitionPhase?: CompetitionPhase;
   reasons: string[];
 };
 
@@ -127,12 +128,18 @@ function resolveBlockWeekCount(progress: AthleteProgress, now: Date): number {
   return DEFAULT_BLOCK_WEEKS;
 }
 
-function competitionForWeekOffset(
+// A future week's allocation is based on its first training date, not
+// the weekday on which the athlete happens to open the planner.
+function competitionForPlannedWeek(
   competition: CompetitionTarget | undefined,
-  weekOffset: number,
-  now: Date
+  weekStart: Date,
+  trainingDays: number[],
+  now: Date,
+  isCurrentWeek: boolean
 ): CompetitionTarget | undefined {
-  return activeCompetitionTarget(competition, addWeeks(now, weekOffset));
+  const firstTrainingDay = Math.min(...trainingDays.filter(d => Number.isInteger(d) && d >= 0 && d <= 6));
+  const evaluation = isCurrentWeek ? now : addDays(weekStart, Number.isFinite(firstTrainingDay) ? firstTrainingDay : 0);
+  return activeCompetitionTarget(competition, evaluation);
 }
 
 function refillWeeklyMissions(
@@ -326,6 +333,7 @@ function buildPlannedDay({
     duration: built.session.duration,
     exercises: toWeekPlanExercises(built.session.exercises),
     status,
+    competitionPhase: built.session.competitionPhase,
     reasons: [
       `Mission: ${mission.name}`,
       ...(sessionAdaptation.note ? [sessionAdaptation.note] : []),
@@ -434,10 +442,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
   const reasons: string[] = [];
   const weekEnd = endOfWeek(weekStart);
 
-  const competition = competitionForWeekOffset(
-    progress.onboarding?.competition,
-    weekOffset,
-    now
+  const competition = competitionForPlannedWeek(
+    progress.onboarding?.competition, weekStart, trainingDays, now, isCurrentWeek
   );
 
   const sourceObjectives =
@@ -523,6 +529,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
           duration: historyEntry.session.duration ?? 0,
           exercises,
           status: "completed" as const,
+          competitionPhase: historyEntry.session.competitionPhase,
           reasons: [],
         };
       }
@@ -727,14 +734,20 @@ export function buildTrainingBlockPlan({
     (day.status === "today" || day.status === "scheduled") && day.exercises.some(e => e.isStarter && !e.isRamp)
   ).length;
   const sessionsPerWeek = athlete.trainingDays.length;
+  let previousPhase = activeCompetitionTarget(progress.onboarding?.competition, now)?.phase;
 
   for (let offset = 1; offset < totalWeeks; offset += 1) {
     const weekStart = addWeeks(currentWeekStart, offset);
-    const competition = competitionForWeekOffset(
-      progress.onboarding?.competition,
-      offset,
-      now
+    const competition = competitionForPlannedWeek(
+      progress.onboarding?.competition, weekStart, athlete.trainingDays, now, false
     );
+    // The queue is a preview, not persisted objective debt. Refill on a
+    // phase transition so obsolete competition priorities cannot leak into
+    // the next phase or ordinary post-event training.
+    if (competition?.phase !== previousPhase) {
+      missionQueue = refillWeeklyMissions(athlete, competition);
+    }
+    previousPhase = competition?.phase;
 
     const pulled = pullMissions(missionQueue, sessionsPerWeek, () =>
       refillWeeklyMissions(athlete, competition)
