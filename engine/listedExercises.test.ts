@@ -62,7 +62,10 @@ describe("exercise IDs used in coaching routines", () => {
   });
 
   it("offers linked squat variations and excludes a progression that needs unavailable equipment", () => {
-    const input = { currentExercise: findExerciseById("goblet-squat")!, athlete, state, missionIntent: getBlueprintForMission(mission.id).mission };
+    const painFree = structuredClone(state);
+    for (const pain of Object.values(painFree.pain)) { pain.hasPain = false; pain.severity = 0; }
+    const input = { currentExercise: findExerciseById("goblet-squat")!, athlete, state: painFree, missionIntent: getBlueprintForMission(mission.id).mission };
+    expect(findProgressionSwapOptions({ ...input, state })).toEqual([]);
     expect(findProgressionSwapOptions(input).map(option => option.exercise.id)).toContain("front-squat");
     expect(findRegressionSwapOptions(input).map(option => option.exercise.id)).toContain("bodyweight-squat");
     expect(findProgressionSwapOptions({ ...input, athlete: { ...athlete, equipmentAccess: [] } })
