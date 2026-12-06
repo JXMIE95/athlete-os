@@ -341,11 +341,12 @@ export function buildSession({
   reasons.push(...activation.reasons);
 
   const missedReturn = returningAfterMissedSession(missedSessions, sessionHistory, evaluatedAt && Number.isFinite(Date.parse(evaluatedAt)) ? new Date(evaluatedAt) : new Date());
-  if (missedReturn) reasons.push("Returning after missed training — preserve primary work and omit optional accessories and filler.");
+  if (missedReturn) reasons.push("Returning after missed training — preserve primary work and omit low-priority accessories and filler.");
   const recoveryMission = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(mission.intent);
   const coreComponents = sessionBlueprint.components.filter(c => {
     if (c.filler || (readiness.deloadRequired && c.optional)) return false;
-    if (missedReturn && c.optional && ["accessory", "core", "carry", "single_leg", "posterior_chain"].includes(c.kind)) return false;
+    // Keep the programmed core, carry and main strength/power patterns unless optional.
+    if (missedReturn && (c.kind === "accessory" || (c.optional && ["core", "carry", "single_leg", "posterior_chain"].includes(c.kind)))) return false;
     // A recovery deload must not become a full-strength accessory circuit.
     if (readiness.deloadRequired && recoveryMission &&
         !["warmup", "mobility", "conditioning"].includes(c.kind)) return false;
