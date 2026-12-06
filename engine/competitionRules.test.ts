@@ -89,3 +89,28 @@ describe("competition adaptation", () => {
     expect(buildTrainingBlockPlan({ athlete, state, progress: expired, now: after }).weeks.every(week => week.reasons.every(r => !r.includes("taper phase")))).toBe(true);
   });
 });
+
+it("uses the actual training date across an event week and resets projected allocation after the event", () => {
+  // Open the planner on Thursday, with the event next Monday. A weekly
+  // projection based on Thursday + seven days would incorrectly miss taper.
+  const current = ensureWeeklyObjectives(progress, athlete, now).progress;
+  const plan = buildTrainingBlockPlan({ athlete, state, progress: current, now });
+  const eventWeek = plan.weeks[1];
+  expect(eventWeek.reasons.some(r => r.includes("taper phase"))).toBe(true);
+  const monday = eventWeek.days.find(d => d.dayOfWeek === 1)!;
+  const friday = eventWeek.days.find(d => d.dayOfWeek === 5)!;
+  expect(monday.status).toBe("projected");
+  expect(monday.competitionPhase).toBe("taper");
+  expect(friday.status).toBe("projected");
+  expect(friday.competitionPhase).toBeUndefined();
+  const normal = buildWeeklyObjectivesFromGoals(athlete.goals);
+  const after = plan.weeks.slice(2).flatMap(w => w.days).filter(d => d.status === "projected" && d.mission);
+  expect(after.length).toBeGreaterThan(0);
+  for (const day of after) {
+    const expected = normal.find(o => o.id === day.mission!.id);
+    expect(expected).toBeDefined();
+    expect(day.mission!.priority).toBe(expected!.priority);
+    expect(day.mission!.urgency).toBe(expected!.urgency);
+    expect(day.competitionPhase).toBeUndefined();
+  }
+});
