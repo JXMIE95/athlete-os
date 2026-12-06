@@ -92,24 +92,21 @@ export function processSessionCompletion(
 
   const messages: string[] = [objectivesUpdate.statusMessage];
 
-  if (
-    summary.completionRate >= 0.7 &&
-    summary.missedSets / Math.max(summary.totalSets, 1) < 0.35
-  ) {
-    messages.push("Training debt for this objective was cleared.");
-  } else if (summary.completionRate >= 0.4) {
-    messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
-  } else {
-    messages.push("Incomplete work added to training debt.");
+  if (result.objectiveId !== "recovery-movement" && progress.objectives.some(o => o.id === result.objectiveId)) {
+    if (summary.completionRate >= 0.7 && summary.missedSets / Math.max(summary.totalSets, 1) < 0.35) {
+      if (progress.trainingDebt.some(d => !d.resolved && d.objectiveId === result.objectiveId)) {
+        messages.push("Training debt for this objective was cleared.");
+      }
+    } else if (summary.completionRate >= 0.4) {
+      messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
+    } else {
+      messages.push("Incomplete work added to training debt.");
+    }
   }
 
   if (summary.averageRPE !== undefined && summary.averageRPE >= 8.5) {
     messages.push(
       `Average RPE was ${summary.averageRPE} — we'll manage load carefully next session.`
-    );
-  } else if (summary.averageRPE !== undefined && summary.averageRPE <= 6) {
-    messages.push(
-      `Average RPE was ${summary.averageRPE} — load may increase where appropriate.`
     );
   }
 
