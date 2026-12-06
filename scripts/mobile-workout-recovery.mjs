@@ -58,9 +58,13 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(4338,'127.0.0.1',r));
 const browser=await webkit.launch();
-const context=await browser.newContext(devices['iPhone 13']);
-await context.route(/^https?:\/\/(?!127\.0\.0\.1:433[78]\/)/,route=>route.abort());
-const page=await context.newPage();
+const newContext=async()=>{
+ const context=await browser.newContext(devices['iPhone 13']);
+ await context.route(/^https?:\/\/(?!127\.0\.0\.1:433[78]\/)/,route=>route.abort());
+ return context;
+};
+let context=await newContext();
+let page=await context.newPage();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const ev=expression=>page.evaluate(expression);
 const url='http://127.0.0.1:4337/';
@@ -77,16 +81,16 @@ try {
  await setUser(ids[0]); await page.goto(url,{waitUntil:'domcontentloaded'}); await has('Test Athlete A');
  await click('Continue');await click('Start session');
  await click('Begin');
- const workingButton=page.getByRole('button',{name:/^Log (set [0-9]+|block)$/});
+ const workingButton=()=>page.getByRole('button',{name:/^Log (set [0-9]+|block)$/});
  const finishButton=page.getByRole('button',{name:'Finish session',exact:true});
  const stepPosition=()=>ev(`[document.querySelector('main h1')?.textContent,document.querySelector('main h1')?.nextElementSibling?.textContent].join('|')`);
  const logNext=async()=>{
   const previous=await stepPosition();
-  await workingButton.click({timeout:30000});
+  await workingButton().click({timeout:30000});
   await until(`[document.querySelector('main h1')?.textContent,document.querySelector('main h1')?.nextElementSibling?.textContent].join('|') !== ${JSON.stringify(previous)} && !!document.querySelector('main h1')`,'next exercise or set');
  };
  await logNext();await logNext();assert.equal(await logCount(),2);
- const before=await stepPosition();await page.reload({waitUntil:'domcontentloaded'});await workingButton.waitFor();
+ const before=await stepPosition();await page.reload({waitUntil:'domcontentloaded'});await workingButton().waitFor();
  assert.equal(await logCount(),2);assert.equal(await stepPosition(),before);console.log('PASS refresh resumes the same next unlogged set');
  for(let i=0;i<90&&!await finishButton.isVisible();i++)await logNext();
  const offline=async value=>context.setOffline(value);
@@ -95,8 +99,21 @@ try {
  await offline(false);await click('Finish session');await has('Please retry');assert.equal(await logCount(),savedLogs);assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);
  assert.equal(await ev(`sessionStorage.getItem('athlete-result-id')`),firstId);console.log('PASS offline save and lost response preserve logs and the result ID');
  await click('Finish session');await has('Session Complete');assert.deepEqual(await counts(),[{user_id:ids[0],total:1}]);assert.equal(await logCount(),0);console.log('PASS same-tab retry after committed but lost response creates exactly one result');
- await page.getByRole('link',{name:'Back to Dashboard',exact:true}).click();await has('Test Athlete A');await click('Start session');await click('Begin');await logNext();
- await setUser(ids[1]);await page.goto(url+'session',{waitUntil:'domcontentloaded'});await has('Test Athlete B');assert.equal(await logCount(),0);assert.equal(await ev(`sessionStorage.getItem('athlete-session')`),null);
+ // Keep account switching independent of the offline browser context.
+ await context.close();
+ context=await newContext();
+ page=await context.newPage();
+ await setUser(ids[0]);
+ await page.goto(url,{waitUntil:'commit'});
+ await has('Test Athlete A');
+ await click('Continue');await click('Start session');await click('Begin');await logNext();
+ assert.equal(await logCount(),1);
+ await setUser(ids[1]);
+ await page.goto(url,{waitUntil:'commit'});
+ await has('Test Athlete B');
+ assert.equal(await logCount(),0);
+ assert.equal(await ev(`sessionStorage.getItem('athlete-session')`),null);
+ await until(`localStorage.getItem('athlete-progress:${ids[1]}')`,'account B progress loaded');
  assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[1]}')).sessionHistory.length`),0);assert.equal(await ev(`JSON.parse(localStorage.getItem('athlete-progress:${ids[0]}')).sessionHistory.length`),1);
  console.log('PASS second account sees neither the first account draft nor its session history');
  const archive=await db.dumpDataDir('gzip');const restored=new PGlite({loadDataDir:archive});
