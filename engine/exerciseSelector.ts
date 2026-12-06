@@ -245,25 +245,25 @@ function scoreExercise(
   }
 
   if (requirement.maxProgressionLevel !== undefined) {
-    const levelCap = requirement.maxProgressionLevel + 1;
-    if (graph.difficulty <= levelCap) {
-      score += 6;
-    } else {
-      score -= 15;
-      factors.push("above progression cap");
+    if (graph.difficulty > requirement.maxProgressionLevel) {
+      return { exercise, score: -1000, factors: ["above progression cap"] };
     }
+    score += 6;
   }
 
+  if (requirement.maxSkillDemand !== undefined && graph.skillRequirement > requirement.maxSkillDemand) {
+    return { exercise, score: -1000, factors: ["above skill demand cap"] };
+  }
   if (context.readiness.status === "red") {
     if (graph.fatigueCost > 45) {
       score -= 25;
       factors.push("fatigue too high for red readiness");
     }
-    score += graph.recoveryCost * 0.35;
-    if (graph.recoveryCost >= 20) factors.push("recovery-friendly");
+    score -= graph.recoveryCost * 0.35;
+    if (graph.recoveryCost <= 20) factors.push("low recovery cost");
   } else if (context.readiness.status === "amber") {
     if (graph.fatigueCost > 60) score -= 12;
-    score += graph.recoveryCost * 0.2;
+    score -= graph.recoveryCost * 0.2;
   } else {
     if (graph.fatigueCost <= 50) score += 5;
   }
