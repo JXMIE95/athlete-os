@@ -48,6 +48,7 @@ import { shouldUseFoundationWeek, completedFoundationSessions } from "./foundati
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleSessionExercises } from "./sessionAssembly";
+import { returningAfterMissedSession } from "./missedSessionEvents";
 import { buildRecoveryDaySession } from "./recoveryDaySession";
 
 type BuildSessionInput = {
@@ -339,9 +340,12 @@ export function buildSession({
   const activation = buildPainActivationBlock({ state, athlete, readiness });
   reasons.push(...activation.reasons);
 
+  const missedReturn = returningAfterMissedSession(missedSessions, sessionHistory, evaluatedAt && Number.isFinite(Date.parse(evaluatedAt)) ? new Date(evaluatedAt) : new Date());
+  if (missedReturn) reasons.push("Returning after missed training — preserve primary work and omit optional accessories and filler.");
   const recoveryMission = ["develop_capacity", "improve_mobility", "restore_recovery"].includes(mission.intent);
   const coreComponents = sessionBlueprint.components.filter(c => {
     if (c.filler || (readiness.deloadRequired && c.optional)) return false;
+    if (missedReturn && c.optional && ["accessory", "core", "carry", "single_leg", "posterior_chain"].includes(c.kind)) return false;
     // A recovery deload must not become a full-strength accessory circuit.
     if (readiness.deloadRequired && recoveryMission &&
         !["warmup", "mobility", "conditioning"].includes(c.kind)) return false;
@@ -463,7 +467,7 @@ export function buildSession({
 
   if (
     estimated < targetMinutes &&
-    readiness.status !== "red" && !readiness.deloadRequired &&
+    readiness.status !== "red" && !readiness.deloadRequired && !missedReturn &&
     state.availableMinutes >= 45
   ) {
     const fillerSelection = selectExercisesForBlueprint({
@@ -502,7 +506,7 @@ export function buildSession({
     }
   }
 
-  const density = fillSessionToTimeBudget({
+  const density = missedReturn ? { exercises, reasons: [] } : fillSessionToTimeBudget({
     exercises,
     state,
     athlete,
