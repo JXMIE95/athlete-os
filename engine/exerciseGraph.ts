@@ -258,6 +258,11 @@ export function graphJointStressOk(
   return true;
 }
 
+/** M070: the movement-level ceiling is independent of per-joint check-in limits. */
+export function graphMeetsRequirementStress(graph: ExerciseGraphNode, ceiling?: JointStress): boolean {
+  return ceiling === undefined || Object.values(graph.jointStress).every(stress => stressValue(stress) <= stressValue(ceiling));
+}
+
 export function graphHasContraindication(
   graph: ExerciseGraphNode,
   excluded?: Contraindication[]
@@ -365,7 +370,7 @@ export function exerciseFulfillsMovementRequirement(
     return { fits: false, score: -1000, reasons: ["contraindicated"] };
   }
 
-  if (!graphJointStressOk(graph, options?.maxJointStress)) {
+  if (!graphJointStressOk(graph, options?.maxJointStress) || !graphMeetsRequirementStress(graph, requirement.maxJointStress)) {
     return { fits: false, score: -1000, reasons: ["joint stress too high"] };
   }
   score += 8;
