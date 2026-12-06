@@ -23,7 +23,7 @@ export function sessionsCompletedThisWeek(
 
   return sessionHistory.filter((entry) => {
     const completed = new Date(entry.completedAt);
-    return completed >= weekStart && completed < weekEnd;
+    return completed >= weekStart && completed < weekEnd && completed <= now && !entry.session.isRecoverySession && entry.objectiveId !== "recovery-movement";
   });
 }
 
@@ -36,10 +36,10 @@ export function sessionByTrainingDay(
   const weekStart = startOfWeek(now);
   const weekEnd = endOfWeek(weekStart);
 
-  return sessionHistory.find((entry) => {
-    if (entry.objectiveId === "recovery-movement") return false;
+  return [...sessionHistory].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)).find((entry) => {
+    if (entry.objectiveId === "recovery-movement" || entry.session.isRecoverySession) return false;
     const completed = new Date(entry.completedAt);
-    if (completed < weekStart || completed >= weekEnd) return false;
+    if (!Number.isFinite(completed.getTime()) || completed < weekStart || completed >= weekEnd || completed > now) return false;
     return completed.getDay() === dayOfWeek;
   });
 }
