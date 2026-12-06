@@ -41,6 +41,11 @@ export function processSessionCompletion(
     blueprintId?: BlueprintId;
   }
 ): SessionCompletionOutcome {
+  // A retry of an already saved result must never create another exposure,
+  // learning update or debt adjustment (including guest/local-only sessions).
+  if (progress.sessionHistory.some(entry => entry.id === result.id)) {
+    return { progress, messages: ["Session already saved."] };
+  }
   const athlete = options?.athlete;
   const state = options?.state;
   const blueprintId =
