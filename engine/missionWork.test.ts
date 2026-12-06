@@ -341,3 +341,19 @@ it("only reports debt repayment when an actual objective debt was resolved", () 
     expect(recovery.progress.trainingDebt).toEqual([]);
   }
 });
+
+it("does not process the same completion twice, even without a cloud account", () => {
+  const workout = session([entry("work")]);
+  const logs = { work: [log(1)] };
+  const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, trainingDebt: [], sessionHistory: [] };
+  const result = { id: "retry-completion", completedAt: date, session: workout, objectiveId: "lower-force",
+    objectiveName: "Lower force", readinessStatus: "green" as const, setLogs: logs, summary: summarizeSession(workout, logs) };
+  for (const options of [undefined, { athlete: DEFAULT_ATHLETE, state: TODAY_STATE }]) {
+    const first = processSessionCompletion(progress, result, options);
+    const second = processSessionCompletion(first.progress, { ...result, completedAt: "2026-07-17T10:00:00Z" }, options);
+    expect(second.progress).toBe(first.progress);
+    expect(second.progress.sessionHistory).toHaveLength(1);
+    expect(second.messages).toEqual(["Session already saved."]);
+    if (options) expect(second.progress.learning?.sessionsProcessed).toBe(1);
+  }
+});
