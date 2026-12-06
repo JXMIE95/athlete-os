@@ -31,7 +31,7 @@ export function recordMissedScheduledSessions(progress: AthleteProgress, now: Da
     // A different mission or partial attempt still counts as having trained.
     if (history.some(entry => Date.parse(entry.completedAt) >= day.getTime() && Date.parse(entry.completedAt) < end.getTime())) continue;
     const objective = progress.objectives.find(o => o.id === assignment.objectiveId);
-    if (!objective || !objective.canCarryForward || objective.status === "dropped") continue;
+    if (!objective || objective.status === "dropped") continue;
     const event: MissedSessionRecord = { objectiveId: objective.id, objectiveIntent: objective.intent,
       objectiveName: objective.name, missedAt: end.toISOString(), reason: "Scheduled training day elapsed without a training attempt" };
     const id = key(event);
@@ -39,7 +39,7 @@ export function recordMissedScheduledSessions(progress: AthleteProgress, now: Da
     recorded.add(id);
     events.push(event);
     changed = true;
-    if (objective.status === "completed" || history.some(entry => entry.objectiveId === objective.id &&
+    if (!objective.canCarryForward || objective.status === "completed" || history.some(entry => entry.objectiveId === objective.id &&
         Date.parse(entry.completedAt) >= end.getTime() && missionCompletionRate(entry) >= 0.7)) continue;
     const existing = debt.find(d => !d.resolved && d.objectiveId === objective.id && d.reason === "missed_session");
     debt = existing ? debt.map(d => d.id === existing.id ? { ...d, amount: Math.min(100, d.amount + 1) } : d)
