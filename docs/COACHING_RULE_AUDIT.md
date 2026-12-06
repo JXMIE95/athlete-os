@@ -194,8 +194,8 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-028 | Accessory Before Primary Volume Cut Order | Partial | sessionDensity.ts orders filler, optional, accessory, secondary then primary cuts; sessionTimeBudget.test.ts verifies optional/filler removal and retained ramps; CI #324 passed. All other fatigue mutation paths still need review |
 | FM-029 | Decision Engine Surfaces Limiting Factors | Unverified | — |
 | FM-030 | Athlete Fatigue Cost Objective Weighting | Unverified | — |
-| FM-031 | No Cramming Missed Volume | Unverified | — |
-| FM-032 | Missed Session Accessory Drop | Unverified | — |
+| FM-031 | No Cramming Missed Volume | Partial | missedSessionEvents.ts records saved elapsed assignments idempotently and increments missed-session debt by one; objectivePlanner.ts carries priority, not additional slots; missedSessionEvents.test.ts and objectivePlanner.rules.test.ts passed CI #527 and #516. Initial schedule persistence pending; legacy carry-forward amount remains separate. |
+| FM-032 | Missed Session Accessory Drop | Partial | sessionBuilder.ts suppresses filler and optional accessory slots on first return after recent missed training; missedSessionEvents.test.ts passed CI #527. Generic accessory removal pending CI; Foundation Week still follows its starter path. |
 | FM-033 | Weekly Hard Session Cap | Partial | readiness.ts shared seven-day mission-fatigue metadata count; decisionEngine.ts recovery gate; athleteJourney.test.ts and historyTime.test.ts; threshold 65 is existing provisional interpretation and gate is stricter than documented bias |
 | FM-034 | Soreness High Eccentric Limit | Partial | Final eccentric limit above soreness 7; exerciseSelector.ts and exerciseSwap.ts exclude harder jump/land progression with soreness >7; CI #355 passed, targeted soreness tests pending |
 | FM-035 | Readiness Calculated Not Entered | Unverified | — |
@@ -381,9 +381,9 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | DT-020 | Mission ID Maps Blueprint | Unverified | — |
 | DT-021 | Blueprint Block Order Immutable | Unverified | — |
 | DT-022 | Core Components Before Filler Flag | Unverified | — |
-| DT-040 | Debt Boosts Mission Score | Partial | decisionEngine.ts and objectivePlanner.ts use successful mission exposure and evaluation date; shared historyTime.test.ts and athleteJourney.test.ts; missionSummary history integration passed CI #274 |
+| DT-040 | Debt Boosts Mission Score | Implemented | decisionEngine.ts adds debtBoostForObjective; objectivePlanner.ts includes persisted debt priority and weekly slot allocation; objectivePlanner.rules.test.ts verifies priority changes without extra slots (CI #516). Debt calibration itself remains provisional. |
 | DT-041 | Debt Reason In Decision | Unverified | — |
-| DT-042 | Active Objectives Pending First | Unverified | — |
+| DT-042 | Active Objectives Pending First | Partial | decisionEngine.ts and weekMissionOrdering.ts prioritize pending, then deferred, excluding dropped and completed missions to avoid extra volume. objectivePlanner.rules.test.ts passed CI #516. Deliberate recovery fallback rather than repeating completed objectives. |
 | DT-043 | Low Time Penalize High Fatigue Mission | Unverified | — |
 | DT-044 | Low Readiness Penalize Fatigue Cost | Unverified | — |
 | DT-045 | Default Mission Reason | Unverified | — |
@@ -400,7 +400,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | DT-062 | Robustness In Accessory Pool | Unverified | — |
 | DT-063 | Trim Accessories Before Primary Under Fatigue | Unverified | — |
 | DT-070 | Filler If Under 85 Percent Time | Unverified | — |
-| DT-071 | Trim If Over Time | Unverified | — |
+| DT-071 | Trim If Over Time | Implemented | sessionDensity.ts bounds estimated workout duration by available time; sessionTimeBudget.test.ts and all seven longitudinal simulations pass through CI #527. Estimates are not measured elapsed time. |
 | DT-072 | Short Session Set Cap | Unverified | — |
 | DT-080 | Capacity Mission Conditioning Primary | Unverified | — |
 | DT-081 | Force Mission Conditioning Optional | Unverified | — |
