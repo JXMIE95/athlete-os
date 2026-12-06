@@ -8,6 +8,7 @@ import type { SessionSetLogs } from "../types/setLog";
 import type { AthleteProgress } from "../types/athleteProgress";
 import type { Athlete } from "../types/athlete";
 import { TODAY_STATE } from "../data/state";
+import { encodeDailyCheckIn, decodeDailyCheckIn } from "./dailyCheckIn";
 import {
   createInitialProgress,
   getCachedProgress,
@@ -45,18 +46,12 @@ export function createDefaultPainState(): Record<PainArea, PainStatus> {
 
 export function saveCheckIn(state: AthleteState): void {
   if (typeof window === "undefined") return;
-  sessionStorage.setItem(CHECK_IN_KEY, JSON.stringify(state));
+  sessionStorage.setItem(CHECK_IN_KEY, encodeDailyCheckIn(state));
 }
 
 export function loadCheckIn(): AthleteState | null {
   if (typeof window === "undefined") return null;
-  const raw = sessionStorage.getItem(CHECK_IN_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as AthleteState;
-  } catch {
-    return null;
-  }
+  return decodeDailyCheckIn(sessionStorage.getItem(CHECK_IN_KEY));
 }
 
 export function saveWorkout(workout: StoredWorkout): void {
