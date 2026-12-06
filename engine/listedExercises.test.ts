@@ -12,7 +12,7 @@ import { calculateReadiness } from "./readiness";
 import { findProgressionSwapOptions, findRegressionSwapOptions, findDislikeSwapOptions } from "./exerciseSwap";
 import { deriveExerciseSelectionLimits, explosiveRestriction } from "./exerciseLimits";
 import { findAlternativeOptions } from "./exerciseAlternative";
-import { resolveExercise } from "./exerciseGraph";
+import { resolveExercise, exerciseFulfillsMovementRequirement } from "./exerciseGraph";
 import { STARTER_WEEK_EXERCISES } from "../data/exercises/goldStandard";
 
 const readiness = calculateReadiness(state);
@@ -111,4 +111,15 @@ describe("shared exercise eligibility", () => {
       expect(exercise.difficulty).toBeLessThanOrEqual(currentExercise.difficulty);
     }
   });
+});
+
+it("rejects a graph candidate above the joint stress ceiling even when all other ranks fit", () => {
+  const exercise = findExerciseById("goblet-squat")!;
+  const graph = { ...resolveExercise(exercise).graph, jointStress: { knee: "high" as const } };
+  const result = exerciseFulfillsMovementRequirement(graph, {
+    id: "test", pattern: graph.movementPattern, qualities: [graph.primaryAthleticQuality],
+    intent: "develop_lower_force", priority: "required", rationale: "Safety ceiling",
+  }, { maxJointStress: { knee: "low" } });
+  expect(result.fits).toBe(false);
+  expect(result.reasons).toContain("joint stress too high");
 });
