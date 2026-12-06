@@ -104,9 +104,7 @@ export const standingCalfRaise: MasterExercise = {
     "Reduce volume 30% when readiness amber",
     "Swap to regression when pain ≥4/10"
   ],
-  "progressions": [
-    "standing-calf-raise"
-  ],
+  "progressions": [],
   "regressions": [
     "soleus-raise"
   ],
