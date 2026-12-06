@@ -84,12 +84,18 @@ export function buildDecision({
         canMerge: false, canSplit: false, canCarryForward: false, status: "pending",
       },
       readiness,
-      reasons: [...(readiness.deloadRequired ? ["Deload — lower volume and no progression."] : []), "No eligible training objectives remain — prioritising recovery rather than forcing additional training."],
+      reasons: [
+        ...(readiness.deloadRequired ? ["Deload — lower volume and no progression."] : []),
+        recoveryRequired && activeObjectives(objectives).length > 0
+          ? "Remaining training objectives are too demanding for current recovery — prioritising easy movement."
+          : "No eligible training objectives remain — prioritising recovery rather than forcing additional training.",
+        ...(readiness.limitingFactors.length ? [`Main limiting factors: ${readiness.limitingFactors.join(", ")}.`] : []),
+      ],
     };
   }
 
   const parsedEvaluation = evaluatedAt ? Date.parse(evaluatedAt) : NaN;
-  const cutoff = Number.isFinite(parsedEvaluation) ? parsedEvaluation : Infinity;
+  const cutoff = Number.isFinite(parsedEvaluation) ? parsedEvaluation : Date.now();
   const validHistory = sessionHistory.filter(s => Number.isFinite(Date.parse(s.completedAt)) && Date.parse(s.completedAt) <= cutoff).sort((a,b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
   const assignment = selectTrainingBlueprint(athlete, state, readiness.status, onboarding, foundationSessionsCompleted);
   const debtSnapshot = calculateTrainingDebt({ athlete, objectives, state, readiness, blueprintId: assignment.blueprintId, history: { completedSessions: validHistory, persistedDebt: trainingDebt, evaluatedAt } });
@@ -164,7 +170,9 @@ export function buildDecision({
   const debtLeader = highestDebtObjective(trainingDebt, objectives);
   const reasons: string[] = [];
   if (readiness.deloadRequired) reasons.push("Deload — lower volume, no progression, pain and safety first.");
-  if (recoveryRequired) reasons.push("Recovery priority — recent hard sessions or consecutive red readiness require lower-stress training.");
+  if (recoveryRequired) reasons.push(recentHardSessions >= 3
+    ? "Recovery priority — recent hard sessions require lower-stress training."
+    : "Recovery priority — current readiness requires lower-stress training.");
 
   if (
     debtLeader.objective &&
