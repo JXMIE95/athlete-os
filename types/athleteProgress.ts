@@ -20,7 +20,16 @@ export type AthleteOnboardingSnapshot = {
   competition?: CompetitionTarget;
 };
 
+/** Actual submitted check-ins only; no raw recovery questionnaire is retained here. */
+export type DailyReadinessObservation = {
+  day: string;
+  recordedAt: string;
+  score: number;
+  status: "green" | "amber" | "red";
+};
+
 export type AthleteProgress = {
+  dailyReadinessHistory?: DailyReadinessObservation[];
   objectives: TrainingObjective[];
   trainingDebt: TrainingDebt[];
   sessionHistory: CompletedSessionResult[];
