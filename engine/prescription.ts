@@ -31,6 +31,7 @@ export {
   buildPrescriptionDeterminants,
 };
 
+import type { CompetitionPhase } from "../types/competition";
 import type { Athlete } from "../types/athlete";
 import type { Exercise } from "../types/exercise";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -47,6 +48,7 @@ export function prescribeExercise({
   readiness,
   mission,
   performance,
+  competitionPhase,
 }: {
   exercise: Exercise;
   athlete: Athlete;
@@ -54,6 +56,7 @@ export function prescribeExercise({
   readiness: ReadinessReport;
   mission?: TrainingObjective;
   performance?: ExercisePerformanceRecord;
+  competitionPhase?: CompetitionPhase;
 }): SessionExercise {
   const assignment = selectBlueprint(buildBlueprintDecisionInput(athlete, state));
   return prescribeExerciseLegacy({
@@ -63,6 +66,7 @@ export function prescribeExercise({
     readiness,
     mission,
     performance,
+    competitionPhase,
     blueprintId: assignment.blueprintId,
   });
 }
