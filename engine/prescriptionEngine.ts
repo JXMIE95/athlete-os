@@ -799,7 +799,8 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
       let minutes = Math.max(1, Math.round(normalMinutes * readinessMultiplier));
       if (d.availableMinutes < 60) minutes = Math.min(minutes, Math.max(1, Math.floor(d.availableMinutes * 0.35)));
       prescription.duration = `${minutes} min`;
-      prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, d.readinessTier === "red" ? 4 : 6);
+      const recoveryCap = d.readinessTier === "red" || d.deloadRequired ? 4 : 6;
+      prescription.targetRPE = Math.min(prescription.targetRPE ?? 5, recoveryCap);
       prescription.density = "low";
       prescription.coachingNotes = "Steady aerobic pace. Stay in zone 2; reduce effort if breathing becomes strained.";
       prescription.notes = `${prescription.notes ?? ""} ${prescription.coachingNotes}`.trim();
