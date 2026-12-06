@@ -54,7 +54,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | SB-018 | Reasons Array Minimum Content | Unverified | — |
 | SB-019 | Optional Component Silent Skip | Unverified | — |
 | SB-020 | Filler Component Time Gate | Unverified | — |
-| SB-021 | Emergency Fallback Trigger | Unverified | — |
+| SB-021 | Emergency Fallback Trigger | Partial | Mission-specific emergency fallback preserves original intent and eligibility instead of generic unrelated push/pull/mobility. Deliberate safety deviation from literal fallback; no valid primary can still leave session unavailable. Competition tests and longitudinal simulations CI #600. |
 | SB-022 | Mission Passed to Prescription | Unverified | — |
 | SB-023 | Available Minutes Caps Duration Metadata | Unverified | — |
 | SB-024 | Readiness Low Adds Joint Stress Default | Unverified | — |
@@ -70,7 +70,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-004 | Capacity Before Performance | Unverified | — |
 | PR-005 | Volume Before Intensity | Unverified | — |
 | PR-006 | Intensity Before Complexity Conditional | Unverified | — |
-| PR-007 | One Variable Per Mesocycle Step | Unverified | — |
+| PR-007 | One Variable Per Mesocycle Step | Partial | Previous working prescription retained; hold load if sets, reps, tempo, duration or rest change, and cap RPE when load increases. missionWork.test.ts CI #600. Older records without prescription snapshots and non-load progression still need coverage. |
 | PR-008 | RPE Undershoot Triggers Load Up | Partial | lib/progression.rules.test.ts undershoot increments; prescriptionEngine.ts readiness/pain load hold; missionWork.test.ts proves ramps do not manufacture progression streaks; full integration still unverified |
 | PR-009 | RPE Overshoot Triggers Load Down | Partial | lib/progression.rules.test.ts overshoot decrements; missionWork.test.ts excludes ramp evidence; full integration still unverified |
 | PR-010 | No Load Without Baseline or History | Partial | lib/progression.rules.test.ts unknown working weight omitted; all prescription paths not verified |
@@ -91,7 +91,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-025 | Standards Debt Progression | Unverified | — |
 | PR-026 | Session Result Feeds Next Prescription | Unverified | — |
 | PR-027 | Missed Session Does Not Auto-Progress | Unverified | — |
-| PR-028 | Deload Week Volume Not Load First | Partial | deloadRules.test.ts verifies set reduction, load hold, regression safety and swap restriction; missionWork.test.ts verifies no progression evidence; CI #338 passed. Whole-set rounding and stronger safety regressions can exceed 5% load reduction; daily history unavailable |
+| PR-028 | Deload Week Volume Not Load First | Partial | deloadRules.test.ts verifies set reduction, load hold, regression safety and swap restriction; missionWork.test.ts verifies no progression evidence. Daily check-in history and consecutive calendar-day trigger added, CI #611 pending at review. Whole-set rounding and stronger safety regressions can exceed 5% load reduction. |
 | PR-029 | Hypertrophy Accessory Rep Progression | Unverified | — |
 | PR-030 | Progression Reason in Notes | Unverified | — |
 | RG-001 | Pain Triggers Regression | Partial | A painful hip excludes the starter hip bridge and selects an eligible same-pattern replacement. Other joints and non-starter missions require further coverage. See `engine/progressionJourney.test.ts`. |
@@ -194,12 +194,12 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | FM-028 | Accessory Before Primary Volume Cut Order | Partial | sessionDensity.ts orders filler, optional, accessory, secondary then primary cuts; sessionTimeBudget.test.ts verifies optional/filler removal and retained ramps; CI #324 passed. All other fatigue mutation paths still need review |
 | FM-029 | Decision Engine Surfaces Limiting Factors | Unverified | — |
 | FM-030 | Athlete Fatigue Cost Objective Weighting | Unverified | — |
-| FM-031 | No Cramming Missed Volume | Partial | missedSessionEvents.ts records saved elapsed assignments idempotently and increments missed-session debt by one; objectivePlanner.ts carries priority, not additional slots; missedSessionEvents.test.ts and objectivePlanner.rules.test.ts passed CI #527 and #516. Initial schedule persistence pending; legacy carry-forward amount remains separate. |
-| FM-032 | Missed Session Accessory Drop | Partial | sessionBuilder.ts suppresses filler and optional accessory slots on first return after recent missed training; missedSessionEvents.test.ts passed CI #527. Generic accessory removal pending CI; Foundation Week still follows its starter path. |
+| FM-031 | No Cramming Missed Volume | Partial | Saved elapsed assignments recorded once, priority carried forward without extra slots. Initial schedule persistence and missedSessionEvents tests passed CI #538; legacy carry-forward amount remains separate. |
+| FM-032 | Missed Session Accessory Drop | Partial | Suppress filler and optional/generic accessory slots on first return after recent missed training; missedSessionEvents.test.ts CI #538. Foundation Week retains its dedicated starter path. |
 | FM-033 | Weekly Hard Session Cap | Partial | readiness.ts shared seven-day mission-fatigue metadata count; decisionEngine.ts recovery gate; athleteJourney.test.ts and historyTime.test.ts; threshold 65 is existing provisional interpretation and gate is stricter than documented bias |
 | FM-034 | Soreness High Eccentric Limit | Partial | Final eccentric limit above soreness 7; exerciseSelector.ts and exerciseSwap.ts exclude harder jump/land progression with soreness >7; CI #355 passed, targeted soreness tests pending |
 | FM-035 | Readiness Calculated Not Entered | Unverified | — |
-| CD-001 | Conditioning Owns Capacity Mission | Implemented | sessionBuilder.ts, goalSessionBlueprint.ts and prescriptionEngine.ts; deloadRules.test.ts verifies conditioning block and aerobic mission without explosive work; CI #303 passed |
+| CD-001 | Conditioning Owns Capacity Mission | Implemented | Aerobic intent preserved through competition peak and block archetypes; deloadRules.test.ts and competitionRules.test.ts CI #600. |
 | CD-002 | No HIIT Filler On Strength Missions | Unverified | — |
 | CD-003 | Low Soreness Finisher Allowed | Unverified | — |
 | CD-004 | Zone 2 Default Intensity | Implemented | prescriptionEngine.ts final steady aerobic notes and RPE cap; deloadRules.test.ts verifies green/amber/red caps; CI #303 passed |
@@ -357,7 +357,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | AD-021 | Pain Activation Reason Copy | Unverified | — |
 | AD-022 | Relaxation Reason Copy | Unverified | — |
 | AD-023 | State Change Regenerate Session | Unverified | — |
-| AD-024 | Available Minutes Session Cap | Implemented | sessionDensity.ts fits actual exercise estimates in regular, foundation and recovery sessions; sessionTimeBudget.test.ts and all seven athlete journeys passed CI #324 |
+| AD-024 | Available Minutes Session Cap | Implemented | sessionDensity.ts fits estimates to available minutes, including upper rest ranges, repeated timed work and interval duration; sessionTimeBudget.test.ts, sessionSets.test.ts and seven athlete journeys CI #600. Estimates are not measured elapsed time. |
 | AD-025 | Preference Lowest Priority | Unverified | — |
 | AD-026 | Safety Highest Priority | Unverified | — |
 | AD-027 | Recovery Second Priority | Unverified | — |
@@ -393,16 +393,16 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | DT-033 | Upper Back Shoulder Coupling | Unverified | — |
 | DT-050 | Required Slot Resolution | Unverified | — |
 | DT-051 | Primary Strength Prescription | Unverified | — |
-| DT-052 | Zero Match Emergency | Unverified | — |
+| DT-052 | Zero Match Emergency | Partial | Same mission-specific fallback as SB-021; unrelated work must not falsely complete original mission. Dedicated zero-match tests outstanding. |
 | DT-053 | Deduplicate Before Add | Unverified | — |
 | DT-060 | Accessory After Primary Built | Unverified | — |
 | DT-061 | Carry Anti Rotation Required | Unverified | — |
 | DT-062 | Robustness In Accessory Pool | Unverified | — |
 | DT-063 | Trim Accessories Before Primary Under Fatigue | Unverified | — |
 | DT-070 | Filler If Under 85 Percent Time | Unverified | — |
-| DT-071 | Trim If Over Time | Implemented | sessionDensity.ts bounds estimated workout duration by available time; sessionTimeBudget.test.ts and all seven longitudinal simulations pass through CI #527. Estimates are not measured elapsed time. |
+| DT-071 | Trim If Over Time | Implemented | sessionDensity.ts bounds estimated workout duration, includes upper-bound rest and duration estimates. sessionSets.test.ts and seven athlete journeys CI #600. Estimates are not measured elapsed time. |
 | DT-072 | Short Session Set Cap | Unverified | — |
-| DT-080 | Capacity Mission Conditioning Primary | Unverified | — |
+| DT-080 | Capacity Mission Conditioning Primary | Partial | Conditioning is retained through competition taper and aerobic block archetypes; primary mission completion capped by actual primary work, including timed shortfalls. competitionRules.test.ts and missionWork.test.ts CI #600. Legacy role-less records and no-primary selection require further coverage. |
 | DT-081 | Force Mission Conditioning Optional | Unverified | — |
 | DT-082 | Red No Hard Conditioning | Unverified | — |
 | DT-090 | Minimum Reasons Set | Unverified | — |
