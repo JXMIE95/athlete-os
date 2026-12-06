@@ -157,3 +157,25 @@ it("retains strength-quality debt after a form failure despite physically comple
   const invalid = calculateQualityDebt({ completedSessions: [result(true)], evaluatedAt: now.toISOString() }, {});
   expect(invalid.strength ?? 0).toBeGreaterThan(valid.strength ?? 0);
 });
+
+it("keeps the weekly preview aligned with the next actual Foundation Week session after extra recovery", () => {
+  const progress = completeWorkout(false);
+  const first = progress.sessionHistory[0];
+  const recovery = { ...first, id: "extra-recovery", objectiveId: "recovery-movement", session: { ...first.session, id: "extra-recovery", isRecoverySession: true } };
+  const withRecovery = { ...progress, sessionHistory: [recovery, first] };
+  const today = buildWeekPlan({ athlete, state, progress: withRecovery, now }).days.find(day => day.status === "today")!;
+  expect(today.sessionTitle).toContain("Day 2");
+  expect(today.exercises.some(e => e.isStarter && !e.isRamp)).toBe(true);
+});
+
+it("uses an eligible same-pattern starter regression after a recorded specific movement issue", () => {
+  const progress = completeWorkout(false);
+  const performance = progress.exercisePerformance["goblet-squat"];
+  const updated = { ...progress, exercisePerformance: { ...progress.exercisePerformance, "goblet-squat": {
+    ...performance, lastFormBreakdown: true, lastMovementIssues: ["position" as const],
+  } } };
+  const { session } = buildSession({ ...updated, athlete, state, mission, evaluatedAt: now.toISOString() });
+  const main = session.exercises.find(e => e.foundationSlot && !e.rampSet);
+  expect(main?.exercise.id).toBe("bodyweight-squat");
+  expect(main?.selectionReason).toContain("previous movement-quality issues");
+});
