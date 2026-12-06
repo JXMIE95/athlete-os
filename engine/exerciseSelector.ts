@@ -472,7 +472,8 @@ export function rankExerciseCandidates(
     .filter(entry => entry.record && Number.isFinite(Date.parse(entry.record.lastCompletedAt)))
     .sort((a, b) => Date.parse(b.record!.lastCompletedAt) - Date.parse(a.record!.lastCompletedAt))[0];
   if (!recent?.record) return ranked;
-  const qualityRegression = Boolean(recent.record.lastMovementIssues?.length);
+  const movementIssues = recent.record.lastMovementIssues ?? [];
+  const qualityRegression = movementIssues.length > 0;
   if (!qualityRegression && (recent.record.lastWorkIncomplete || (recent.record.consecutiveOverTarget ?? 0) < 2)) return ranked;
   const source = recent.exercise;
   const graph = graphFor(source);
@@ -489,7 +490,7 @@ export function rankExerciseCandidates(
     // Keep the original tool available for a controlled repeat where appropriate,
     // but never recommend a harder variation after an explicit quality failure.
     return qualityRegression ? ranked.filter(entry => graphFor(entry.exercise).difficulty <= graph.difficulty && noAdditionalJointStress(entry.exercise, source) &&
-      (!recent.record.lastMovementIssues?.includes("pain_free") || entry.exercise.id !== source.id)) : ranked;
+      (!movementIssues.includes("pain_free") || entry.exercise.id !== source.id)) : ranked;
   }
   const selected = { ...easier, factors: [qualityRegression ? "regression after observed movement-quality issue" : "regression after repeated excessive effort", ...easier.factors] };
   return [selected, ...ranked.filter(entry => entry.exercise.id !== selected.exercise.id)];
