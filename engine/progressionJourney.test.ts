@@ -7,6 +7,7 @@ import { findExerciseById } from "../data/exerciseLibrary";
 import { selectExerciseForRequirement } from "./exerciseSelector";
 import { findProgressionSwapOptions } from "./exerciseSwap";
 import { getSetCount } from "../lib/sessionSets";
+import { prescribeExerciseLegacy } from "./prescriptionEngine";
 import { buildSession } from "./sessionBuilder";
 import { processSessionCompletion, summarizeSession } from "./sessionResults";
 import { buildWeekPlan } from "./weekPlanEngine";
@@ -97,4 +98,46 @@ it("prefers the documented safe regression after repeated excessive effort", () 
     ...context.exercisePerformance, "goblet-squat": { exerciseId: "goblet-squat", lastCompletedAt: now.toISOString(), sessionCount: 1 },
   } }, { category: "strength" });
   expect(newer.topCandidates[0]?.factors).not.toContain("regression after repeated excessive effort");
+});
+
+it("carries an explicitly observed position failure into safe linked regression and the next prescription", () => {
+  const exercise = findExerciseById("front-squat")!;
+  const session = { id: "quality", title: "Quality", week: 1, day: 1, mission: "Lower force", duration: 20, focus: [],
+    exercises: [{ id: "working", exercise, prescription: { sets: 2, targetRPE: 7 }, selectionReason: "fixture" }] };
+  const setLogs = { working: [
+    { setNumber: 1, quality: "good" as const, actualWeight: 50, actualRPE: 5, completedAt, movementIssues: ["position", "repeatability"] as const },
+    { setNumber: 2, quality: "good" as const, actualWeight: 50, actualRPE: 5, completedAt }
+  ].map(log => ({ ...log, movementIssues: log.movementIssues ? [...log.movementIssues] : undefined })) };
+  const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, sessionHistory: [], trainingDebt: [] };
+  const profile = { ...athlete, trainingAge: "advanced" as const };
+  const next = processSessionCompletion(progress, { id: "quality-result", completedAt, session, objectiveId: mission.id, objectiveName: mission.name, readinessStatus: "green", setLogs, summary: summarizeSession(session, setLogs) }, { athlete: profile, state }).progress;
+  const performance = next.exercisePerformance[exercise.id];
+  expect(performance.lastMovementIssues).toEqual(["position", "repeatability"]);
+  expect(performance.lastFormBreakdown).toBe(true);
+  expect(performance.consecutiveUnderTarget).toBe(0);
+  expect(next.adaptation?.progressionFlags).toEqual([]);
+  expect(next.adaptation?.regressionFlags.some(flag => flag.message.includes("Lost alignment or position"))).toBe(true);
+  const requirement = { id: "squat", pattern: "squat" as const, qualities: ["strength" as const], intent: "develop_lower_force" as const, priority: "required" as const, rationale: "Own the pattern" };
+  const readiness = { score: 95, status: "green" as const, limitingFactors: [] };
+  const result = selectExerciseForRequirement(requirement, { athlete: profile, state, readiness, blueprintId: "strength", missionIntent: "develop_lower_force", exercisePerformance: next.exercisePerformance }, { category: "strength" });
+  expect(result.exercise?.id).toBe("goblet-squat");
+  expect(result.reasons.join(" ")).toContain("observed movement-quality issue");
+  const repeat = prescribeExerciseLegacy({ exercise, athlete: profile, state, readiness, performance, blueprintId: "strength" }).prescription;
+  const normal = prescribeExerciseLegacy({ exercise, athlete: profile, state, readiness, blueprintId: "strength" }).prescription;
+  expect(repeat.targetWeight).toBeLessThanOrEqual(50);
+  expect(repeat.targetRPE).toBeLessThanOrEqual(6);
+  expect(repeat.tempo).toBe("3111");
+  expect(repeat.sets).toBeLessThan(normal.sets!);
+});
+
+it("records a painful stopped first attempt even without any completed set", () => {
+  const exercise = findExerciseById("front-squat")!;
+  const session = { id: "stopped", title: "Stopped", mission: "Lower force", week: 1, day: 1, duration: 15, focus: [],
+    exercises: [{ id: "working", exercise, prescription: { sets: 2, targetRPE: 7 }, selectionReason: "fixture" }] };
+  const setLogs = { working: [{ setNumber: 1, quality: "missed" as const, completedAt, movementIssues: ["pain_free" as const] }] };
+  const progress: AthleteProgress = { objectives: structuredClone(WEEKLY_OBJECTIVES), exercisePerformance: {}, sessionHistory: [], trainingDebt: [] };
+  const next = processSessionCompletion(progress, { id: "stopped-result", completedAt, session, objectiveId: mission.id, objectiveName: mission.name, setLogs, summary: summarizeSession(session, setLogs) }).progress;
+  expect(next.exercisePerformance[exercise.id].lastMovementIssues).toEqual(["pain_free"]);
+  expect(next.exercisePerformance[exercise.id].lastWeight).toBeUndefined();
+  expect(next.exercisePerformance[exercise.id].lastWorkIncomplete).toBe(true);
 });
