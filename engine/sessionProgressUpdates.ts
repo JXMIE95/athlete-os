@@ -162,6 +162,11 @@ export function updateExercisePerformanceFromSession(
       lastMovementIssues: movementIssues.length ? movementIssues : incomplete ? existing?.lastMovementIssues : undefined,
       lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
+      lastPrescription: {
+        sets: sessionExercise.prescription.sets, reps: sessionExercise.prescription.reps,
+        tempo: sessionExercise.prescription.tempo, duration: sessionExercise.prescription.duration,
+        rest: sessionExercise.prescription.rest, targetRPE: sessionExercise.prescription.targetRPE,
+      },
       lastTargetRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? target : undefined,
       lastRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? actual : undefined,
       lastCompletedAt: completedAt,
