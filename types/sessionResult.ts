@@ -1,4 +1,5 @@
 import type { MovementQualityDimension } from "./movement";
+import type { Prescription } from "./prescription";
 import type { TrainingSession } from "./session";
 import type { SessionSetLogs } from "./setLog";
 
@@ -30,6 +31,8 @@ export type ExercisePerformanceRecord = {
   lastFormBreakdown?: boolean;
   lastMovementIssues?: MovementQualityDimension[];
   lastReps?: number;
+  /** Actual previous prescription, to isolate a subsequent overload step. */
+  lastPrescription?: Pick<Prescription, "sets" | "reps" | "tempo" | "duration" | "rest" | "targetRPE">;
   lastTargetRPE?: number;
   lastRPE?: number;
   lastCompletedAt: string;
