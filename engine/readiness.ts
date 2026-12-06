@@ -1,6 +1,7 @@
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import type { CompletedSessionResult } from "../types/sessionResult";
-import type { AthleteProgress } from "../types/athleteProgress";
+import type { AthleteProgress, DailyReadinessObservation } from "../types/athleteProgress";
+import { localDayKey, previousDayKey } from "../lib/dailyCheckIn";
 import type { AthleteState, PainArea } from "../types/state";
 
 export type RecoveryStatus = "green" | "amber" | "red";
@@ -128,7 +129,7 @@ export function calculateReadiness(state: AthleteState, context?: ReadinessConte
 /** Recovery observations available at the time today's coaching decision is made. */
 export function trainingRecoveryContext(
   state: AthleteState,
-  progress: Pick<AthleteProgress, "sessionHistory" | "adaptation" | "learning">,
+  progress: Pick<AthleteProgress, "sessionHistory" | "adaptation" | "learning" | "dailyReadinessHistory">,
   now: Date
 ) {
   const dayMs = 86_400_000;
@@ -146,26 +147,51 @@ export function trainingRecoveryContext(
     consecutiveRedSessions++;
   }
 
+  const observed = calculateReadiness(state, {
+    sessionsLast7Days: recent.length,
+    lowerBodySessionsLast3: sessions.slice(0, 3).filter(({ entry }) => entry.objectiveId === "lower-force").length,
+    fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
+    accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * daysSinceLatest),
+  });
   return {
     evaluatedAt: now.toISOString(),
     recentHardSessions: recent.filter(({ entry }) =>
       WEEKLY_OBJECTIVES.some(objective => objective.id === entry.objectiveId && objective.fatigueCost >= 65)
     ).length,
     consecutiveRedSessions,
-    readinessOverride: calculateReadiness(state, {
-      sessionsLast7Days: recent.length,
-      lowerBodySessionsLast3: sessions.slice(0, 3).filter(({ entry }) =>
-        entry.objectiveId === "lower-force"
-      ).length,
-      fatigueAccumulationRate: progress.learning?.recovery.fatigueAccumulationRate,
-      accumulatedFatigue: Math.max(0, (progress.adaptation?.fatigue ?? 0) - 4 * daysSinceLatest),
-    }),
+    readinessOverride: applyDailyDeload(observed, progress.dailyReadinessHistory ?? [], now),
   };
+}
+
+function validObservations(history: DailyReadinessObservation[], now: Date) {
+  return history.filter(entry => Number.isFinite(Date.parse(entry.recordedAt)) &&
+    Date.parse(entry.recordedAt) <= now.getTime() &&
+    /^\d{4}-\d{2}-\d{2}$/.test(entry.day) &&
+    Number.isFinite(entry.score) && entry.score >= 0 && entry.score <= 100 &&
+    ["green", "amber", "red"].includes(entry.status))
+    .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt));
+}
+
+/** PR-028: two successive calendar days of observed red readiness. */
+export function applyDailyDeload(report: ReadinessReport, history: DailyReadinessObservation[], now: Date): ReadinessReport {
+  const yesterday = validObservations(history, now).find(entry => entry.day === previousDayKey(now));
+  if (report.status !== "red" || yesterday?.status !== "red") return report;
+  return { ...report, deloadRequired: true,
+    limitingFactors: [...new Set([...report.limitingFactors, "Consecutive red daily check-ins — deload"])] };
+}
+
+/** Called only on explicit check-in submission, never on previews or session start. */
+export function recordDailyReadiness(progress: AthleteProgress, state: AthleteState, now = new Date()): AthleteProgress {
+  const report = trainingRecoveryContext(state, progress, now).readinessOverride;
+  const day = localDayKey(now);
+  const observation: DailyReadinessObservation = { day, recordedAt: now.toISOString(), score: report.score, status: report.status };
+  const previous = validObservations(progress.dailyReadinessHistory ?? [], now).filter(entry => entry.day !== day);
+  return { ...progress, dailyReadinessHistory: [observation, ...previous].slice(0, 60) };
 }
 
 /** FM-024: count the current red readiness plus the preceding real session.
  * PR-028 also allows an explicit athlete deload request.
- * Session history does not establish consecutive calendar-day check-ins.
+ * Daily check-in evidence is applied separately by trainingRecoveryContext.
  */
 export function resolveDeloadReadiness(
   readiness: ReadinessReport,
