@@ -13,6 +13,7 @@ import {
   buildExerciseDeprioritizeSet,
   resolveExerciseMemoryPolicy,
 } from "./recentExercises";
+import { activeCompetitionTarget } from "../types/competition";
 import type { SessionBuildContext } from "../types/blockSession";
 import type { MovementPriorityRank } from "../types/movement";
 import { canonicalPattern } from "../types/movement";
@@ -208,6 +209,11 @@ export function buildSession({
   learningProfile,
   readinessOverride,
 }: BuildSessionInput): BuiltSession {
+  const evaluation = evaluatedAt ? new Date(evaluatedAt) : new Date();
+  const now = Number.isFinite(evaluation.getTime()) ? evaluation : new Date();
+  const competition = activeCompetitionTarget(buildContext?.competition ?? onboarding?.competition, now);
+  buildContext = { ...buildContext, competition };
+  const taper = competition?.phase === "taper";
   const baseBlueprint = getBlueprintForMission(mission.id);
   const resolvedBlueprint = resolveSessionBlueprint(
     athlete,
@@ -226,7 +232,7 @@ export function buildSession({
   );
   const foundationWeekActive = shouldUseFoundationWeek(onboarding, foundationSessionsCompleted);
 
-  if (onboarding && foundationWeekActive && readiness.status !== "red" && !readiness.deloadRequired) {
+  if (onboarding && foundationWeekActive && readiness.status !== "red" && !readiness.deloadRequired && !taper) {
     const foundationSession = buildFoundationWeekSession({
       athlete,
       state,
@@ -302,6 +308,7 @@ export function buildSession({
     ...missionDebt.reasons,
   ];
 
+  if (taper) reasons.push("Competition taper — reduced working volume, no load progression or extra filler. Readiness and pain restrictions remain in force.");
   if (readiness.deloadRequired) reasons.push("Deload — supplementary volume reduced, no load progression; normal safety limits remain in force.");
 
   if (blueprintAssignment.downgradedFrom) {
@@ -468,7 +475,7 @@ export function buildSession({
 
   if (
     estimated < targetMinutes &&
-    readiness.status !== "red" && !readiness.deloadRequired && !missedReturn &&
+    readiness.status !== "red" && !readiness.deloadRequired && !missedReturn && !taper &&
     state.availableMinutes >= 45
   ) {
     const fillerSelection = selectExercisesForBlueprint({
@@ -507,7 +514,7 @@ export function buildSession({
     }
   }
 
-  const density = missedReturn ? { exercises, reasons: [] } : fillSessionToTimeBudget({
+  const density = missedReturn || taper ? { exercises, reasons: [] } : fillSessionToTimeBudget({
     exercises,
     state,
     athlete,
@@ -566,7 +573,8 @@ export function buildSession({
       title: `${athlete.name}'s ${sessionBlueprint.name}`,
       mission: `Today we are focusing on ${mission.name}.`,
       duration: sessionMinutes,
-      isDeloadSession: readiness.deloadRequired === true,
+      isDeloadSession: readiness.deloadRequired === true || taper,
+      competitionPhase: competition?.phase,
       focus: [mission.name, sessionBlueprint.name, "coach-built"],
       exercises,
       sessionIntro: assembled.sessionIntro,
