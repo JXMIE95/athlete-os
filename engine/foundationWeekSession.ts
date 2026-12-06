@@ -17,7 +17,8 @@ import { prescribeSession } from "./prescriptionEngine";
 import { enrichSessionExercises } from "./sessionCoaching";
 import { assembleFoundationSessionExercises } from "./sessionAssembly";
 import { buildPainActivationBlock } from "./painAdaptation";
-import { listedExerciseLookup } from "./exerciseLimits";
+import { listedExerciseLookup, noAdditionalJointStress } from "./exerciseLimits";
+import { resolveExercise } from "./exerciseGraph";
 import { foundationWeekTreeLevelCap } from "./movementTreeEngine";
 import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
 
@@ -128,21 +129,30 @@ export function buildFoundationWeekSession(
     }
     let exercise = lookup(planned.id);
     let selectionReason = `Foundation Week · ${slot.phase}: ${slot.rationale}`;
-    if (!exercise) {
-      const cause = athleteHasEquipment(planned, athlete)
+    const observedIssues = input.exercisePerformance?.[planned.id]?.lastMovementIssues ?? [];
+    if (!exercise || observedIssues.length > 0) {
+      const cause = observedIssues.length > 0 ? "previous movement-quality issues" : athleteHasEquipment(planned, athlete)
         ? "today's pain or difficulty limits" : "unavailable equipment";
-      const replacements = [...planned.regressionOptions, ...planned.alternatives];
+      const graph = resolveExercise(planned).graph;
+      const replacements = [...new Set([...planned.regressionOptions, ...graph.regressionOptions, ...planned.alternatives, ...graph.alternatives])];
+      const controlledRepeat = exercise;
       exercise = replacements.map(lookup).find(candidate => candidate &&
         candidate.movementPattern === planned.movementPattern && candidate.category === planned.category &&
         candidate.intents.some(intent => planned.intents.includes(intent)) &&
-        candidate.difficulty <= planned.difficulty && !phases.has(candidate.id) &&
+        resolveExercise(candidate).graph.difficulty <= graph.difficulty && noAdditionalJointStress(candidate, planned) && !phases.has(candidate.id) &&
         !daySlots.some(other => other.exerciseId === candidate.id));
-      if (!exercise) {
+      if (!exercise && observedIssues.length > 0 && !observedIssues.includes("pain_free") && controlledRepeat) {
+        exercise = controlledRepeat;
+        selectionReason = `Repeat ${planned.name} with reduced difficulty of execution and controlled technique due to ${cause}.`;
+        reasons.push(selectionReason);
+      } else if (!exercise) {
         reasons.push(`Skipped ${planned.name} due to ${cause}.`);
         continue;
       }
-      selectionReason = `Replaced ${planned.name} with ${exercise.name} due to ${cause}, keeping the ${planned.movementPattern} pattern.`;
-      reasons.push(selectionReason);
+      if (exercise.id !== planned.id) {
+        selectionReason = `Replaced ${planned.name} with ${exercise.name} due to ${cause}, keeping the ${planned.movementPattern} pattern.`;
+        reasons.push(selectionReason);
+      }
     }
     const phase = slot.phase === "prep"
       ? (exercise.movementPattern === "locomotion" ? "raise" : "activate")
