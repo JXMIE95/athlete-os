@@ -4,7 +4,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 
 | Rule | Name | Status | Evidence |
 |---|---|---|---|
-| MP-001 | Never Progress Load Before Movement Quality | Partial | Explicit form breakdown on a completed working set blocks the next load increase. This test does not establish every joint-specific regression. See `engine/progressionJourney.test.ts`. |
+| MP-001 | Never Progress Load Before Movement Quality | Partial | Form breakdown recorded in working-set evidence, blocks load increases, adaptation progression and positive movement-quality learning. progressionJourney.test.ts and missionWork.test.ts passed CI #395. Full joint-specific ROM regression still outstanding. |
 | MP-002 | Never Remove Primary Movement Intent | Unverified | — |
 | MP-003 | Remove Accessories Before Compounds | Unverified | — |
 | MP-004 | Power Precedes Maximal Strength Same Session | Unverified | — |
@@ -66,7 +66,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | SB-030 | Regenerate on Meaningful State Change | Unverified | — |
 | PR-001 | ROM Before Load | Unverified | — |
 | PR-002 | Tempo Before Load | Unverified | — |
-| PR-003 | Stability Before Intensity | Partial | Final strength RPE cap for beginner/amber, power cap, and training-age difficulty ceiling; deloadRules.test.ts verifies beginner cap (CI #366); difficulty preference for amber score 70–74 still needs review |
+| PR-003 | Stability Before Intensity | Implemented | Training-age difficulty ceiling and final beginner/amber strength and power RPE caps; amber scores 55–74 capped at difficulty 3. deloadRules.test.ts and listedExercises.test.ts passed CI #399. |
 | PR-004 | Capacity Before Performance | Unverified | — |
 | PR-005 | Volume Before Intensity | Unverified | — |
 | PR-006 | Intensity Before Complexity Conditional | Unverified | — |
@@ -82,7 +82,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-016 | Long Eccentric Progression | Unverified | — |
 | PR-017 | Pause Progression | Unverified | — |
 | PR-018 | Density Progression Last | Unverified | — |
-| PR-019 | Complexity Via Difficulty Metadata | Partial | exerciseSelector.ts and exerciseSwap.ts require one difficulty tier increment; CI #355 passed; targeted tests for multi-tier options still needed |
+| PR-019 | Complexity Via Difficulty Metadata | Partial | One-tier progression limit verified for beginner hip bridge alternatives in progressionJourney.test.ts (CI #385); dislike swaps cannot bypass difficulty cap (CI #399). Automatic progression across all movement trees still requires evidence. |
 | PR-020 | No Progression on Red Readiness | Implemented | prescriptionEngine.ts holds load increases on red, exerciseSwap.ts denies progression on non-green, exerciseSelector.ts progression bias only green; deloadRules.test.ts and missionWork.test.ts verify recovery/no progression; CI #366 passed |
 | PR-021 | Power Progression Via Velocity Not Grind | Implemented | prescriptionEngine.ts prevents automatic power load increase, reduces load when prior RPE >6; deloadRules.test.ts verifies both cases; CI #366 passed |
 | PR-022 | Mobility Standard Progression | Unverified | — |
@@ -95,9 +95,9 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | PR-029 | Hypertrophy Accessory Rep Progression | Unverified | — |
 | PR-030 | Progression Reason in Notes | Unverified | — |
 | RG-001 | Pain Triggers Regression | Partial | A painful hip excludes the starter hip bridge and selects an eligible same-pattern replacement. Other joints and non-starter missions require further coverage. See `engine/progressionJourney.test.ts`. |
-| RG-002 | Poor Movement Quality Triggers Regression | Unverified | — |
+| RG-002 | Poor Movement Quality Triggers Regression | Partial | Explicit form breakdown blocks load increase, creates exercise-specific movement-quality regression recommendation and prevents progression credit. missionWork.test.ts passed CI #395. Automatic lower-load or easier-variation choice for all exercise families still outstanding. |
 | RG-003 | Fatigue Modifies Accessories First | Unverified | — |
-| RG-004 | Never Regress Entire Session for One Failure | Unverified | — |
+| RG-004 | Never Regress Entire Session for One Failure | Partial | Incomplete/form-broken working exercise holds its own load; completed other exercises retain their individual history. missionWork.test.ts and progressionJourney.test.ts passed CI #395. Complete multi-slot prescription comparison remains outstanding. |
 | RG-005 | Replace Don't Delete | Unverified | — |
 | RG-006 | Regression Chain First Option | Unverified | — |
 | RG-007 | Difficulty Step Down | Unverified | — |
@@ -117,7 +117,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | RG-021 | Fallback Relaxation Order Fixed | Unverified | — |
 | RG-022 | Contraindication Relaxation Last Resort | Unverified | — |
 | RG-023 | Missed Exercise No Auto Regression | Partial | Skipped working sets retain the last recorded load and clear stale RPE and progression streaks. Exercise choice and all prescription dimensions are not verified. See `engine/missionWork.test.ts`. |
-| RG-024 | Alternative Preserves Intent Pattern Equipment Class | Unverified | — |
+| RG-024 | Alternative Preserves Intent Pattern Equipment Class | Partial | Named alternatives preserve pattern and category, equipment and readiness eligibility; difficulty cannot increase on dislike or equipment alternatives. listedExercises.test.ts passed CI #399. Joint-stress comparison verified in graph-level eligibility test CI #405; latest shared replacement comparison pending. |
 | RG-025 | Red Readiness Skill Regression | Unverified | — |
 | RG-026 | Filler Removed Before Primary Regression | Unverified | — |
 | RG-027 | Regression Documented in Reasons | Unverified | — |
@@ -126,7 +126,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | RG-030 | Acute Flare Isometric Day | Unverified | — |
 | ES-001 | Rank By Movement Pattern First | Unverified | — |
 | ES-002 | Rank By Primary Quality (Intent) | Unverified | — |
-| ES-003 | Rank By Joint Stress Ceiling | Unverified | — |
+| ES-003 | Rank By Joint Stress Ceiling | Implemented | Legacy search and graph selection both reject joint stress over ceiling; graph-level fit no longer returns eligible based on other rank bonuses. exerciseSearch.safety.test.ts and listedExercises.test.ts passed CI #405. |
 | ES-004 | Rank By Skill Requirement (Difficulty) | Unverified | — |
 | ES-005 | Rank By Equipment Match | Unverified | — |
 | ES-006 | Rank By Progression Level | Unverified | — |
@@ -143,7 +143,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | ES-017 | Weak Link Tissue Bias Lower Body | Unverified | — |
 | ES-018 | Weak Link Tissue Bias Upper Body | Unverified | — |
 | ES-019 | No Library Exercise Without Metadata | Unverified | — |
-| ES-020 | Same Intent Equipment Swap | Unverified | — |
+| ES-020 | Same Intent Equipment Swap | Partial | Same-pattern and intent bodyweight substitution verified in progressionJourney.test.ts and listedExercises.test.ts, CI #399. Full equipment class and linked-first ranking across library unverified. |
 | ES-021 | Joint Friendly Variant Preference Under Pain | Unverified | — |
 | ES-022 | Duplicate Pattern Different Category Allowed | Unverified | — |
 | ES-023 | Filler Pool Mission Specific | Unverified | — |
@@ -155,7 +155,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | ES-029 | Intent Improve Mobility | Unverified | — |
 | ES-030 | Popularity Not A Filter | Unverified | — |
 | ES-031 | Curated Library Size Cap | Unverified | — |
-| ES-032 | Alternatives Same Intent | Unverified | — |
+| ES-032 | Alternatives Same Intent | Partial | Equipment and dislike alternatives require shared original intent; equipment substitution verified CI #399. Full linked alternative library and all callers still need coverage. |
 | ES-033 | Higher Difficulty Never Auto Selected First | Unverified | — |
 | ES-034 | Sled Exercise When Sled Available | Unverified | — |
 | ES-035 | Bodyweight Warmup When No Sled | Unverified | — |
