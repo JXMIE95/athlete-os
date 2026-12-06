@@ -360,12 +360,10 @@ export function exerciseFulfillsMovementRequirement(
   }
 
   if (!graphJointStressOk(graph, options?.maxJointStress)) {
-    score -= 60;
-    reasons.push("joint stress too high");
-  } else {
-    score += 8;
-    reasons.push("joint stress acceptable");
+    return { fits: false, score: -1000, reasons: ["joint stress too high"] };
   }
+  score += 8;
+  reasons.push("joint stress acceptable");
 
   if (requirement.freshRequired && graph.prescriptionCategory === "power") {
     score += 8;
