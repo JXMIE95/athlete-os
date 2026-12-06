@@ -1,7 +1,7 @@
 import { findExerciseById } from "../data/exerciseLibrary";
 import { SEVERE_PAIN_THRESHOLD } from "../data/painActivation";
 import type { Athlete, TrainingAge } from "../types/athlete";
-import type { Exercise, Contraindication } from "../types/exercise";
+import type { Exercise, Contraindication, JointStress } from "../types/exercise";
 import type { ExerciseGraphNode } from "../types/exerciseGraph";
 import type { AthleteState } from "../types/state";
 import { graphHasContraindication, graphJointStressOk, resolveExercise } from "./exerciseGraph";
@@ -130,4 +130,12 @@ export function listedExerciseLookup(
     if (explosiveRestriction(exercise, graph, state, readiness)) return undefined;
     return exercise;
   };
+}
+
+/** A like-for-like alternative must not introduce a more stressful joint demand. */
+export function noAdditionalJointStress(candidate: Exercise, current: Exercise): boolean {
+  const stress = (value?: JointStress) => value === "high" ? 3 : value === "moderate" ? 2 : value === "low" ? 1 : 0;
+  const from = resolveExercise(current).graph.jointStress;
+  const to = resolveExercise(candidate).graph.jointStress;
+  return (Object.keys(to) as Array<keyof typeof to>).every(joint => stress(to[joint]) <= stress(from[joint]));
 }
