@@ -16,6 +16,7 @@ import type { TrainingIntent } from "../types/intent";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { AthleteState } from "../types/state";
 import { PRESCRIPTION_TEMPLATES } from "../data/prescriptionDefaults";
+import { estimatePrescriptionMinutes } from "../lib/sessionSets";
 import { prescribeWeight, workingWeightFromHistory } from "../lib/progression";
 import { shouldReduceVolumeForPain } from "./painAdaptation";
 import type { ReadinessReport } from "./readiness";
@@ -567,19 +568,7 @@ function loadPercentFor(
   return Math.max(0.4, pct);
 }
 
-function estimateMinutes(prescription: Prescription): number {
-  if (prescription.duration) {
-    const match = prescription.duration.match(/^(\d+)\s*min$/i);
-    return match ? Number(match[1]) : 5;
-  }
-
-  const sets = prescription.sets ?? 1;
-  const rest = prescription.rest ?? "";
-  const restValue = Number(rest.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
-  const restMinutes = /min/i.test(rest) ? restValue : /s/i.test(rest) ? restValue / 60 : 1.5;
-
-  return Math.max(1, Math.ceil(sets + Math.max(0, sets - 1) * restMinutes));
-}
+const estimateMinutes = estimatePrescriptionMinutes;
 
 function baselineForExercise(
   athlete: Athlete,
