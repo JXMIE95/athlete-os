@@ -55,3 +55,21 @@ it("counts only actual completed working exposure in recent pattern stress", () 
   missed.setLogs.missed = [{ setNumber: 1, quality: "missed", completedAt: missed.completedAt }];
   expect(recentPatternStressFromHistory([future, prep, actual, missed], { now, maxSessions: 4 })).toEqual({ squat: 0.5 });
 });
+
+it("excludes future or malformed adaptation snapshots from historical readiness", () => {
+  const adaptation = {
+    dimensions: {}, movementScores: {}, fatigue: 95, recovery: 30,
+    readinessModifier: 0, progressionFlags: [], regressionFlags: [],
+    blueprintId: "strength" as const, blueprintProgress: 10,
+    consecutiveStrongSessions: 0, consecutiveWeakSessions: 0,
+  };
+  const report = (lastAdaptedAt?: string, fatigue = 95) =>
+    trainingRecoveryContext(TODAY_STATE, { sessionHistory: [],
+      adaptation: { ...adaptation, lastAdaptedAt, fatigue } }, now).readinessOverride;
+  expect(report("2026-07-17T12:00:00Z").deloadRequired).not.toBe(true);
+  expect(report("invalid").deloadRequired).not.toBe(true);
+  expect(report("2026-07-16T09:00:00Z", NaN).deloadRequired).not.toBe(true);
+  expect(report("2026-07-16T09:00:00Z").deloadRequired).toBe(true);
+  expect(report().deloadRequired).toBe(true);
+  expect(report("2026-07-01T09:00:00Z").deloadRequired).not.toBe(true);
+});
