@@ -8,6 +8,7 @@ import type { Prescription } from "../types/prescription";
 import type { CompetitionTarget } from "../types/competition";
 import { DAY_LABELS, resolveCompetitionTarget } from "../types/competition";
 import { buildWeeklyObjectivesFromGoals, sortObjectivesByPriority } from "./objectivePlanner";
+import { completedFoundationSessions } from "./foundationWeekProgress";
 import { buildSession } from "./sessionBuilder";
 import { buildDecision, buildScheduledDecision } from "./decisionEngine";
 import type { SessionBuildContext } from "../types/blockSession";
@@ -471,7 +472,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
     readinessScore: calculateReadiness(state).score,
   });
 
-  let foundationSessionsCompleted = progress.sessionHistory.length + (ctx.plannedSessionsBeforeWeek ?? 0);
+  let foundationSessionsCompleted = completedFoundationSessions(progress.sessionHistory, now.toISOString()) + (ctx.plannedSessionsBeforeWeek ?? 0);
   const days: WeekPlanDay[] = DAY_LABELS.map((dayLabel, dayOfWeek) => {
     const isTrainingDay = trainingDays.includes(dayOfWeek);
 
@@ -579,7 +580,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
         dayOfWeek,
       });
 
-      if (status !== "skipped" && planned.exerciseCount > 0) foundationSessionsCompleted++;
+      if (status !== "skipped" && planned.exercises.some(e => e.isStarter && !e.isRamp)) foundationSessionsCompleted++;
       for (const id of planned.usedExerciseIds) {
         weekUsedExerciseIds.add(id);
       }
@@ -636,7 +637,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
       dayOfWeek,
     });
 
-    if (planned.exerciseCount > 0) foundationSessionsCompleted++;
+    if (planned.exercises.some(e => e.isStarter && !e.isRamp)) foundationSessionsCompleted++;
     for (const id of planned.usedExerciseIds) {
       weekUsedExerciseIds.add(id);
     }
@@ -721,7 +722,7 @@ export function buildTrainingBlockPlan({
   );
 
   let plannedSessionsBeforeWeek = currentWeek.days.filter(day =>
-    (day.status === "today" || day.status === "scheduled") && day.exerciseCount > 0
+    (day.status === "today" || day.status === "scheduled") && day.exercises.some(e => e.isStarter && !e.isRamp)
   ).length;
   const sessionsPerWeek = athlete.trainingDays.length;
 
@@ -758,7 +759,7 @@ export function buildTrainingBlockPlan({
       }
     }
 
-    plannedSessionsBeforeWeek += weekPlan.days.filter(day => day.status === "projected" && day.exerciseCount > 0).length;
+    plannedSessionsBeforeWeek += weekPlan.days.filter(day => day.status === "projected" && day.exercises.some(e => e.isStarter && !e.isRamp)).length;
     weeks.push(weekPlan);
   }
 
