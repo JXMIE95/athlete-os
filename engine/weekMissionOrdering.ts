@@ -40,6 +40,12 @@ export function mergePatternStress(
   return merged;
 }
 
+// DT-042: preserve the weekly allocation before sequencing its workload.
+function compareMissionAllocation(a: TrainingObjective, b: TrainingObjective): number {
+  return Number(b.status === "pending") - Number(a.status === "pending") ||
+    b.priority + b.urgency - a.priority - a.urgency;
+}
+
 export function orderMissionsForWeek(
   missions: TrainingObjective[],
   sessionsPerWeek: number,
@@ -47,7 +53,7 @@ export function orderMissionsForWeek(
 ): TrainingObjective[] {
   const ranked = [...missions]
     .filter((m) => m.status === "pending" || m.status === "deferred")
-    .sort((a, b) => b.priority + b.urgency - (a.priority + a.urgency));
+    .sort(compareMissionAllocation);
 
   const slice = ranked.slice(0, sessionsPerWeek);
   if (slice.length <= 1) return slice;
@@ -79,8 +85,8 @@ export function orderMissionsForRemainingWeek(
   }
 ): TrainingObjective[] {
   const ranked = missions
-    .filter((m) => m.status !== "completed")
-    .sort((a, b) => b.priority + b.urgency - (a.priority + a.urgency));
+    .filter((m) => m.status === "pending" || m.status === "deferred")
+    .sort(compareMissionAllocation);
 
   let selected = ranked.slice(0, slotCount);
   if (selected.length <= 1) return selected;
