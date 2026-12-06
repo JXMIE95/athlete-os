@@ -134,7 +134,16 @@ export function buildFoundationWeekSession(
       const cause = observedIssues.length > 0 ? "previous movement-quality issues" : athleteHasEquipment(planned, athlete)
         ? "today's pain or difficulty limits" : "unavailable equipment";
       const graph = resolveExercise(planned).graph;
-      const replacements = [...new Set([...planned.regressionOptions, ...graph.regressionOptions, ...planned.alternatives, ...graph.alternatives])];
+      const direct = [...new Set([...planned.regressionOptions, ...graph.regressionOptions])];
+      // A linked regression may itself be unsuitable (e.g. its recorded joint
+      // stress is higher). Inspect one further documented regression rung
+      // before giving up, without relaxing the original safety ceiling.
+      const further = direct.flatMap(id => {
+        const candidate = findExerciseById(id);
+        return candidate && candidate.movementPattern === planned.movementPattern &&
+          candidate.category === planned.category ? candidate.regressionOptions : [];
+      });
+      const replacements = [...new Set([...direct, ...further, ...planned.alternatives, ...graph.alternatives])].filter(id => id !== planned.id);
       const controlledRepeat = exercise;
       exercise = replacements.map(lookup).find(candidate => candidate &&
         candidate.movementPattern === planned.movementPattern && candidate.category === planned.category &&
