@@ -826,9 +826,11 @@ export function processCompletedSession(
 
   const messages = [...coachNotes];
 
-  if (result.objectiveId !== "recovery-movement") {
+  if (result.objectiveId !== "recovery-movement" && progress.objectives.some(o => o.id === result.objectiveId)) {
     if (workSummary.completionRate >= 0.7 && workSummary.missedSets / Math.max(workSummary.totalSets, 1) < 0.35) {
-      messages.push("Training debt for this objective was cleared.");
+      if (progress.trainingDebt.some(d => !d.resolved && d.objectiveId === result.objectiveId)) {
+        messages.push("Training debt for this objective was cleared.");
+      }
     } else if (workSummary.completionRate >= 0.4) {
       messages.push("Reduced volume added to training debt — we'll prioritise this soon.");
     } else {
