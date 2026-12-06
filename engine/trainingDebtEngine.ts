@@ -1,5 +1,5 @@
 import { missionCompletionRate } from "./sessionProgressUpdates";
-import { isPreparationExercise } from "../lib/sessionSets";
+import { isPreparationExercise, getSetCount, hasMovementBreakdown } from "../lib/sessionSets";
 import type { SessionComponentKind } from "../types/sessionBlueprint";
 import type { Exercise } from "../types/exercise";
 import { resolveExercise } from "./exerciseGraph";
@@ -182,12 +182,12 @@ function sessionExposure(
     for (const sessionExercise of result.session.exercises) {
       const ex = sessionExercise.exercise;
       // Count delivered training, not merely prescribed exercises or warm-up exposure.
-      const expectedSets = sessionExercise.prescription.sets ?? 1;
+      const expectedSets = getSetCount(sessionExercise.prescription);
       const validLogs = new Map((result.setLogs[sessionExercise.id] ?? [])
         .filter(l => Number.isInteger(l.setNumber) && l.setNumber >= 1 && l.setNumber <= expectedSets)
         .map(l => [l.setNumber, l]));
-      const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed").length;
-      if (!isPreparationExercise(sessionExercise) && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
+      const completedSets = [...validLogs.values()].filter(l => l.quality !== "missed" && !hasMovementBreakdown([l])).length;
+      if (!isPreparationExercise(sessionExercise) && !hasMovementBreakdown([...validLogs.values()]) && completedSets >= Math.max(1, Math.ceil(expectedSets * 0.7))) {
         // A movement pattern alone does not establish its training stimulus.
         const graph = resolveExercise(ex).graph;
         creditQuality(graph.primaryAthleticQuality, completedAt);
