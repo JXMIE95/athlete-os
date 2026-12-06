@@ -127,7 +127,7 @@ function buildEmergencySession({
   const patterns = readiness.status === "red" && !["develop_capacity", "improve_mobility", "restore_recovery"].includes(missionIntent) ? [] : missionPatterns[missionIntent] ?? [];
   const fallbackRequirements = patterns.map(({ pattern, quality, category }) => ({
     requirement: { id: "fallback-" + pattern, pattern, qualities: [quality], intent: missionIntent,
-      priority: "required" as const, rationale: "Mission-specific fallback" },
+      priority: "required" as const, componentKind: category === "strength" ? "strength" as const : category === "power" ? "power" as const : category === "conditioning" ? "conditioning" as const : "mobility" as const, rationale: "Mission-specific fallback" },
     category,
   }));
 
