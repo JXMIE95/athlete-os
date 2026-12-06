@@ -459,7 +459,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
   const weekUsedExerciseIds = new Set<string>(ctx.blockUsedExerciseIds ?? []);
   let weekPatternStress: WeekPatternStress = recentPatternStressFromHistory(
     progress.sessionHistory,
-    { maxSessions: 3 }
+    { maxSessions: 3, now }
   );
 
   const missionByDay = resolveWeekMissionAssignments({
