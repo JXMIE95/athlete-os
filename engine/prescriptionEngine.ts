@@ -385,7 +385,7 @@ export function determineRPE(
     d.lastRPE !== undefined &&
     d.lastTargetRPE !== undefined &&
     d.lastRPE < d.lastTargetRPE - 1 &&
-    d.readinessTier === "green" && !d.deloadRequired && d.painSeverity < 4
+    d.readinessTier === "green" && !d.deloadRequired && d.competitionPhase !== "taper" && d.painSeverity < 4
   ) {
     rpe += 0.5;
   }
@@ -706,10 +706,10 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
   }
 
   // RULE: PR-028 — maintain safe working load during a deload, never progress.
-  if ((input.readiness.deloadRequired || input.state.deloadRequested) &&
+  if ((input.readiness.deloadRequired || input.state.deloadRequested || input.competitionPhase === "taper") &&
       previousWeight !== undefined && Number.isFinite(previousWeight) && previousWeight >= 0 &&
       weightDecision.weight !== undefined && weightDecision.weight > previousWeight) {
-    weightDecision = { weight: previousWeight, reason: "Deload — working load held; no progression." };
+    weightDecision = { weight: previousWeight, reason: input.competitionPhase === "taper" ? "Taper — working load held; no progression." : "Deload — working load held; no progression." };
   }
 
   // RULE: PR-021 — power advances through velocity/complexity, not RPE load chasing.
@@ -841,7 +841,7 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
 
   // RULE: PR-028. Reduce working sets after goal-specific overrides, without
   // undoing stronger pain or recovery limits. Preparation remains intact.
-  if ((input.readiness.deloadRequired || input.state.deloadRequested) &&
+  if ((input.readiness.deloadRequired || input.state.deloadRequested || input.competitionPhase === "taper") &&
       graphMeta.category !== "warmup" && input.requirement.componentKind !== "warmup" &&
       !FLOW_PREP_IDS.has(input.exercise.id)) {
     if (prescription.sets !== undefined) {
@@ -850,9 +850,14 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
       const minutes = prescription.duration?.match(/^(\d+)\s*min$/i);
       if (minutes) prescription.duration = `${Math.max(1, Math.round(Number(minutes[1]) * 0.7))} min`;
     }
-    prescription.progressionNotes = "Deload — no progression today. Pain and excessive effort may require further regression.";
-    prescription.notes = `${prescription.notes ?? ""} Deload: working volume reduced by approximately 30% (whole sets); safety limits take priority.`.trim();
+    const reducedPhase = input.competitionPhase === "taper" ? "Competition taper" : "Deload";
+    prescription.progressionNotes = `${reducedPhase} — no progression today. Pain and excessive effort may require further regression.`;
+    prescription.notes = `${prescription.notes ?? ""} ${reducedPhase}: working volume reduced by approximately 30% (whole sets); safety limits take priority.`.trim();
     prescription.estimatedMinutes = estimateMinutes(prescription);
+  }
+
+  if (input.competitionPhase === "taper" && ["strength", "accessory", "skill"].includes(graphMeta.category)) {
+    prescription.targetRPE = Math.min(prescription.targetRPE ?? 6, 7);
   }
 
   // Recalculate after final volume, duration and rest mutations.
@@ -916,6 +921,7 @@ export function prescribeExerciseLegacy({
   mission,
   performance,
   blueprintId = "strength",
+  competitionPhase,
 }: {
   exercise: Exercise;
   athlete: Athlete;
@@ -924,6 +930,7 @@ export function prescribeExerciseLegacy({
   mission?: PrescriptionExerciseInput["mission"];
   performance?: PrescriptionExerciseInput["performance"];
   blueprintId?: BlueprintId;
+  competitionPhase?: PrescriptionExerciseInput["competitionPhase"];
 }): SessionExercise {
   return prescribeExercise({
     blueprintId,
@@ -941,5 +948,6 @@ export function prescribeExerciseLegacy({
     readiness,
     mission,
     performance,
+    competitionPhase,
   });
 }
