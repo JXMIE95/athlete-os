@@ -50,6 +50,7 @@ export type ExerciseSelectionContext = {
   excludeExerciseIds?: Set<string>;
   deprioritizeExerciseIds?: Set<string>;
   learningProfile?: AthleteLearningProfile;
+  preventProgression?: boolean;
   exercisePerformance?: Record<string, ExercisePerformanceRecord>;
 };
 
@@ -83,6 +84,7 @@ export type BlueprintExerciseSelectionInput = {
   deprioritizeExerciseIds?: Set<string>;
   excludeExerciseIds?: Set<string>;
   learningProfile?: AthleteLearningProfile;
+  preventProgression?: boolean;
 };
 
 export type BlueprintExerciseSelectionOutput = {
@@ -155,6 +157,7 @@ function buildSelectionContext(
     excludeExerciseIds,
     deprioritizeExerciseIds: input.deprioritizeExerciseIds,
     learningProfile: input.learningProfile,
+    preventProgression: input.preventProgression,
     exercisePerformance: input.exercisePerformance,
   };
 }
@@ -373,7 +376,7 @@ function scoreExercise(
     return !!sourceDate && Number.isFinite(Date.parse(sourceDate)) && (!candidateDate || !Number.isFinite(Date.parse(candidateDate)) || Date.parse(sourceDate) > Date.parse(candidateDate));
   };
   // RULE: PR-015 — established progression options only, after three successful exposures.
-  if (context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity > 0) && !(context.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern))) {
+  if (!context.preventProgression && context.readiness.status === "green" && !context.readiness.deloadRequired && !context.state.deloadRequested && !Object.values(context.state.pain).some(p => p.hasPain && p.severity > 0) && !(context.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern))) {
     const source = Object.values(EXERCISES).find(previous =>
       (context.exercisePerformance?.[previous.id]?.consecutiveUnderTarget ?? 0) >= 3 &&
       !context.exercisePerformance?.[previous.id]?.lastFormBreakdown && !context.exercisePerformance?.[previous.id]?.lastWorkIncomplete &&
