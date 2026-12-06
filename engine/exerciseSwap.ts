@@ -1,11 +1,10 @@
-import { listedExerciseLookup } from "./exerciseLimits";
+import { listedExerciseLookup, noAdditionalJointStress } from "./exerciseLimits";
 import { calculateReadiness, type ReadinessReport } from "./readiness";
 import type { Athlete } from "../types/athlete";
 import type { Exercise } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
 import type { AthleteState } from "../types/state";
 import { resolveExercise } from "./exerciseGraph";
-import type { JointStress } from "../types/exercise";
 import { findExercises } from "./exerciseSearch";
 
 export type ExerciseSwapKind = "progression" | "regression" | "dislike";
@@ -47,13 +46,6 @@ function resolveListedExercises(
     .filter(exercise => exercise.category === input.currentExercise.category && exercise.movementPattern === input.currentExercise.movementPattern)
     .filter(exercise => !["develop_capacity", "improve_mobility", "restore_recovery"].includes(input.missionIntent) ||
       (exercise.category !== "power" && !["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern)));
-}
-
-function noAdditionalJointStress(candidate: Exercise, current: Exercise): boolean {
-  const stress = (value?: JointStress) => value === "high" ? 3 : value === "moderate" ? 2 : value === "low" ? 1 : 0;
-  const from = resolveExercise(current).graph.jointStress;
-  const to = resolveExercise(candidate).graph.jointStress;
-  return (Object.keys(to) as Array<keyof typeof to>).every(joint => stress(to[joint]) <= stress(from[joint]));
 }
 
 function intentOverlapScore(
