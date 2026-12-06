@@ -1,3 +1,4 @@
+import { recordMissedScheduledSessions } from "./missedSessionEvents";
 import { missionCompletionRate } from "./sessionProgressUpdates";
 import { sessionsCompletedThisWeek, startOfWeek } from "../lib/weekBounds";
 import { debtBoostForObjective } from "./trainingDebtEngine";
@@ -849,7 +850,10 @@ export function ensureWeeklyObjectives(
 
 ): { progress: AthleteProgress; reasons: string[]; changed: boolean } {
 
-  const reasons: string[] = [];
+  const recorded = recordMissedScheduledSessions(progress, now);
+  const missedChanged = recorded !== progress;
+  progress = recorded;
+  const reasons: string[] = missedChanged ? ["Missed scheduled training recorded — priority carried forward without adding volume."] : [];
 
   const competition = progress.onboarding?.competition;
 
@@ -871,7 +875,7 @@ export function ensureWeeklyObjectives(
   let objectives = progress.objectives;
   let trainingDebt = progress.trainingDebt;
 
-  let changed = false;
+  let changed = missedChanged;
 
   let weekSchedule = progress.weekSchedule;
   const weekStartIso = startOfWeek(now).toISOString();
