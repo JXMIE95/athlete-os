@@ -102,6 +102,7 @@ function buildEmergencySession({
   missionIntent,
   exercisePerformance,
   limits,
+  competitionPhase,
 }: {
   athlete: Athlete;
   state: AthleteState;
@@ -111,39 +112,29 @@ function buildEmergencySession({
   missionIntent: TrainingIntent;
   exercisePerformance: Record<string, ExercisePerformanceRecord>;
   limits: ReturnType<typeof deriveExerciseSelectionLimits>;
+  competitionPhase?: import("../types/competition").CompetitionPhase;
 }): SessionExercise[] {
-  const fallbackRequirements: MovementRequirement[] = [
-    {
-      id: "fallback-push",
-      pattern: "push",
-      qualities: ["strength"],
-      intent: missionIntent,
-      priority: "required",
-      rationale: "Emergency push fallback",
-    },
-    {
-      id: "fallback-pull",
-      pattern: "pull",
-      qualities: ["strength"],
-      intent: missionIntent,
-      priority: "required",
-      rationale: "Emergency pull fallback",
-    },
-    {
-      id: "fallback-mobility",
-      pattern: "mobility",
-      qualities: ["mobility"],
-      intent: "improve_mobility",
-      priority: "required",
-      rationale: "Emergency mobility fallback",
-    },
-  ];
+  // Try the original mission's patterns at the existing safety ceiling.
+  // Do not silently prescribe upper-body work for a failed aerobic/lower mission.
+  const missionPatterns: Partial<Record<TrainingIntent, Array<{pattern: MovementRequirement["pattern"]; quality: MovementRequirement["qualities"][number]; category: import("../types/exercise").ExerciseCategory}>>> = {
+    develop_lower_force: [{ pattern: "squat", quality: "strength", category: "strength" }, { pattern: "hinge", quality: "strength", category: "strength" }],
+    develop_upper_force: [{ pattern: "push", quality: "strength", category: "strength" }, { pattern: "pull", quality: "strength", category: "strength" }],
+    develop_power: [{ pattern: "jump", quality: "power", category: "power" }, { pattern: "throw", quality: "power", category: "power" }],
+    develop_capacity: [{ pattern: "locomotion", quality: "endurance", category: "conditioning" }],
+    improve_mobility: [{ pattern: "mobility", quality: "mobility", category: "mobility" }],
+    restore_recovery: [{ pattern: "mobility", quality: "mobility", category: "mobility" }],
+  };
+  const patterns = readiness.status === "red" && !["develop_capacity", "improve_mobility", "restore_recovery"].includes(missionIntent) ? [] : missionPatterns[missionIntent] ?? [];
+  const fallbackRequirements = patterns.map(({ pattern, quality, category }) => ({
+    requirement: { id: "fallback-" + pattern, pattern, qualities: [quality], intent: missionIntent,
+      priority: "required" as const, rationale: "Mission-specific fallback" },
+    category,
+  }));
 
   const usedIds = new Set<string>();
   const slots: PrescriptionSlot[] = [];
 
-  for (const requirement of fallbackRequirements) {
-    if ((missionIntent === "restore_recovery" || missionIntent === "improve_mobility" || readiness.status === "red") && requirement.pattern !== "mobility") continue;
+  for (const { requirement, category } of fallbackRequirements) {
     const selection = selectExerciseForRequirement(requirement, {
       athlete,
       state,
@@ -153,8 +144,9 @@ function buildEmergencySession({
       maxJointStress: limits.maxJointStress,
       maxDifficulty: limits.maxDifficulty,
       excludeExerciseIds: usedIds,
+      preventProgression: competitionPhase === "taper",
       excludeContraindications: [...painContraindications(state), ...athlete.injuries.map(injury => injury.area as import("../types/exercise").Contraindication)],
-    });
+    }, { category });
 
     if (!selection.exercise) continue;
 
@@ -176,6 +168,7 @@ function buildEmergencySession({
     mission,
     slots,
     exercisePerformance,
+    competitionPhase,
   }).exercises;
 }
 
@@ -457,7 +450,7 @@ export function buildSession({
 
   if (exercises.length === 0) {
     reasons.push(
-      "Movement requirements produced no exercises — applying emergency push/pull/mobility fallback."
+      "Movement requirements produced no exercises — trying mission-specific safe alternatives."
     );
     exercises = buildEmergencySession({
       athlete,
@@ -468,6 +461,7 @@ export function buildSession({
       missionIntent: sessionBlueprint.mission,
       exercisePerformance,
       limits,
+      competitionPhase: competition?.phase,
     });
   }
 
