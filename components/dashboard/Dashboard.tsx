@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DEFAULT_ATHLETE } from "../../data/athlete";
 import { buildDecision, buildScheduledDecision } from "../../engine/decisionEngine";
 import { buildSession } from "../../engine/sessionBuilder";
+import { activeMissedSessions } from "../../engine/missedSessionEvents";
 import { completedFoundationSessions } from "../../engine/foundationWeekProgress";
 import { buildRecoveryDaySession, RECOVERY_OBJECTIVE } from "../../engine/recoveryDaySession";
 import { trainingRecoveryContext } from "../../engine/readiness";
@@ -205,6 +206,7 @@ export function Dashboard() {
       readinessOverride: decision.readiness,
       objectives: progress.objectives,
       persistedDebt: progress.trainingDebt,
+      missedSessions: activeMissedSessions(progress, new Date()),
       exercisePerformance: progress.exercisePerformance,
       sessionHistory: progress.sessionHistory,
       onboarding: progress.onboarding,
@@ -227,6 +229,7 @@ export function Dashboard() {
     decision.readiness,
     progress.objectives,
     progress.trainingDebt,
+    progress.missedSessions,
     progress.exercisePerformance,
     progress.sessionHistory,
     progress.onboarding,
