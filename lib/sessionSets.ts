@@ -111,3 +111,35 @@ export function estimatePrescriptionMinutes(prescription: Prescription): number 
   const work = duration ?? timedReps ?? Math.max(1, repMinutes);
   return Math.max(1, Math.ceil(sets * work + Math.max(0, sets - 1) * prescribedRestMinutes(prescription.rest)));
 }
+
+/** Minimum valid timed target. An interval description has a fixed total;
+ * a duration range is successful at its lower end. */
+export function timedTargetMinutes(prescription: Prescription): number | undefined {
+  const timed = prescription.duration ?? (/^\d+(?:\.\d+)?\s*(sec|s|min)$/i.test(prescription.reps ?? "") ? prescription.reps : undefined);
+  if (!timed) return undefined;
+  return prescribedDurationMinutes(timed.replace(/^(\d+(?:\.\d+)?)\s*[-–]\s*\d+(?:\.\d+)?/, "$1"));
+}
+
+export function validReportedDuration(log: SetLog): number | undefined {
+  const seconds = log.actualDurationSeconds;
+  return seconds !== undefined && Number.isFinite(seconds) && seconds >= 0 && seconds <= 86_400 ? seconds / 60 : undefined;
+}
+
+/** Preserve compatibility with old logs, but use explicit shortfalls rather
+ * than treating a short timed block or under-target rep count as full work. */
+export function setCompletionFraction(log: SetLog, prescription: Prescription): number {
+  if (log.quality === "missed") return 0;
+  const targetMinutes = timedTargetMinutes(prescription);
+  const actualMinutes = validReportedDuration(log);
+  if (targetMinutes !== undefined && targetMinutes > 0 && actualMinutes !== undefined) {
+    return Math.min(1, actualMinutes / targetMinutes);
+  }
+  // Only unambiguous bilateral numeric targets. Per-side, distance and drill
+  // targets use their own units and must not be guessed from a rep number.
+  const reps = prescription.reps?.match(/^(\d+)(?:\s*[-–]\s*\d+)?$/);
+  const actual = log.actualReps;
+  if (reps && Number(reps[1]) > 0 && actual !== undefined && Number.isFinite(actual) && actual >= 0) {
+    return Math.min(1, actual / Number(reps[1]));
+  }
+  return 1;
+}
