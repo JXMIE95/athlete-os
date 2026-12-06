@@ -225,7 +225,7 @@ export function buildSession({
   const readiness = resolveDeloadReadiness(readinessOverride ?? calculateReadiness(state), state, sessionHistory, evaluatedAt);
   if (mission.id === "recovery-movement") {
     const recovery = buildRecoveryDaySession({ athlete, state, sessionHistory, readiness, evaluatedAt });
-    return { ...recovery, session: { ...recovery.session, isDeloadSession: readiness.deloadRequired === true } };
+    return { ...recovery, session: { ...recovery.session, isDeloadSession: readiness.deloadRequired === true || taper, competitionPhase: competition?.phase } };
   }
   const blueprintAssignment = selectTrainingBlueprint(
     athlete, state, readiness.status, onboarding, foundationSessionsCompleted
@@ -431,6 +431,7 @@ export function buildSession({
     deprioritizeExerciseIds,
     excludeExerciseIds,
     learningProfile,
+    preventProgression: taper,
   };
 
   const coreSelection = selectExercisesForBlueprint({
