@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TODAY_STATE } from "../data/state";
 import { findExerciseById } from "../data/exerciseLibrary";
-import { recentExerciseIdsFromHistory } from "./recentExercises";
+import { recentExerciseIdsFromHistory, recentPatternStressFromHistory } from "./recentExercises";
 import { mostRecentTrainingSession, trainedRecently } from "./sessionAdaptation";
 import { trainingRecoveryContext } from "./readiness";
 import type { CompletedSessionResult } from "../types/sessionResult";
@@ -41,4 +41,17 @@ describe("chronological training history", () => {
     expect(context.readinessOverride.limitingFactors).toContain("Recent lower-body fatigue");
     expect(context.evaluatedAt).toBe(now.toISOString());
   });
+});
+
+it("counts only actual completed working exposure in recent pattern stress", () => {
+  const actual = result("actual", "2026-07-15T18:00:00Z");
+  actual.session.exercises[0].prescription.sets = 2;
+  actual.setLogs.actual = [{ setNumber: 1, quality: "good", completedAt: actual.completedAt }];
+  const prep = result("prep", "2026-07-15T19:00:00Z", "lower-force", "goblet-squat");
+  prep.session.exercises[0].preparation = true;
+  prep.setLogs.prep = [{ setNumber: 1, quality: "good", completedAt: prep.completedAt }];
+  const future = result("future", "2026-07-17T12:00:00Z");
+  const missed = result("missed", "2026-07-14T12:00:00Z");
+  missed.setLogs.missed = [{ setNumber: 1, quality: "missed", completedAt: missed.completedAt }];
+  expect(recentPatternStressFromHistory([future, prep, actual, missed], { now, maxSessions: 4 })).toEqual({ squat: 0.5 });
 });
