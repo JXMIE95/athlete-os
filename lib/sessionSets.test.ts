@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstUnloggedSet, countLoggedSets } from "./sessionSets";
+import { firstUnloggedSet, countLoggedSets, initialRepCount } from "./sessionSets";
 
 const plan = [
   { id: "a", prescription: { sets: 3 } },
@@ -30,4 +30,11 @@ describe("session set tracking", () => {
     expect(countLoggedSets(plan, logs)).toBe(6);
     expect(firstUnloggedSet(plan, logs)).toBeNull();
   });
+});
+
+it("does not concatenate rep ranges or unilateral instructions into a number", () => {
+  expect(initialRepCount("6-8")).toBe("");
+  expect(initialRepCount("8–12")).toBe("");
+  expect(initialRepCount("5 each side")).toBe("");
+  expect(initialRepCount("8")).toBe("8");
 });
