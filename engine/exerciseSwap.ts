@@ -5,6 +5,7 @@ import type { Exercise } from "../types/exercise";
 import type { TrainingIntent } from "../types/intent";
 import type { AthleteState } from "../types/state";
 import { resolveExercise } from "./exerciseGraph";
+import type { JointStress } from "../types/exercise";
 import { findExercises } from "./exerciseSearch";
 
 export type ExerciseSwapKind = "progression" | "regression" | "dislike";
@@ -46,6 +47,13 @@ function resolveListedExercises(
     .filter(exercise => exercise.category === input.currentExercise.category && exercise.movementPattern === input.currentExercise.movementPattern)
     .filter(exercise => !["develop_capacity", "improve_mobility", "restore_recovery"].includes(input.missionIntent) ||
       (exercise.category !== "power" && !["sprint", "jump", "throw", "change_direction", "decelerate", "land"].includes(exercise.movementPattern)));
+}
+
+function noAdditionalJointStress(candidate: Exercise, current: Exercise): boolean {
+  const stress = (value?: JointStress) => value === "high" ? 3 : value === "moderate" ? 2 : value === "low" ? 1 : 0;
+  const from = resolveExercise(current).graph.jointStress;
+  const to = resolveExercise(candidate).graph.jointStress;
+  return (Object.keys(to) as Array<keyof typeof to>).every(joint => stress(to[joint]) <= stress(from[joint]));
 }
 
 function intentOverlapScore(
@@ -98,8 +106,7 @@ export function findRegressionSwapOptions(
   );
 
   const easier = listed
-    .filter((exercise) => exercise.difficulty <= input.currentExercise.difficulty)
-    .sort((a, b) => b.difficulty - a.difficulty);
+    .filter(exercise => resolveExercise(exercise).graph.difficulty <= graph.difficulty && noAdditionalJointStress(exercise, input.currentExercise));
 
   return easier.slice(0, 6).map((exercise) => ({
     exercise,
@@ -125,7 +132,8 @@ export function findDislikeSwapOptions(
   const matches = resolveListedExercises([...linkedIds, ...searched.map(exercise => exercise.id)], input);
 
   const ranked = matches
-    .filter(exercise => resolveExercise(exercise).graph.difficulty <= resolveExercise(input.currentExercise).graph.difficulty)
+    .filter(exercise => resolveExercise(exercise).graph.difficulty <= graph.difficulty && noAdditionalJointStress(exercise, input.currentExercise))
+    .filter(exercise => exercise.intents.some(intent => input.currentExercise.intents.includes(intent)))
     .sort(
       (a, b) =>
         intentOverlapScore(b, input.currentExercise, input.missionIntent) -
