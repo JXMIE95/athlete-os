@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getAthleteOrDefault } from "../../lib/athleteStore";
 import { useAuth, useAthlete, useAthleteProgress } from "../../lib/clientState";
+import { getBlueprintForMission } from "../../data/sessionBlueprints";
 import { planSessionSwap, canReplaceSessionExercise } from "../../engine/sessionSwapPlan";
 import {
   findDislikeSwapOptions,
@@ -118,7 +119,7 @@ export default function SessionPage() {
 
     return {
       currentExercise: currentExercise.exercise,
-      missionIntent: currentExercise.exercise.intents.includes("restore_recovery") && session.isRecoverySession ? "restore_recovery" as const : currentExercise.exercise.intents[0] ?? "restore_recovery" as const,
+      missionIntent: session.isRecoverySession ? "restore_recovery" as const : getBlueprintForMission(workout.decision.chosenObjective.id).mission,
       foundationWeekActive: Boolean(currentExercise.foundationSlot),
       state: checkIn,
       readiness: workout.decision.readiness,
