@@ -6,7 +6,7 @@ import type { AthleteState } from "../types/state";
 import type { SessionExercise } from "../types/sessionExercise";
 import type { Prescription } from "../types/prescription";
 import type { CompetitionTarget } from "../types/competition";
-import { DAY_LABELS, resolveCompetitionTarget } from "../types/competition";
+import { DAY_LABELS, activeCompetitionTarget } from "../types/competition";
 import { buildWeeklyObjectivesFromGoals, sortObjectivesByPriority } from "./objectivePlanner";
 import { recordMissedScheduledSessions, activeMissedSessions } from "./missedSessionEvents";
 import { completedFoundationSessions } from "./foundationWeekProgress";
@@ -119,8 +119,8 @@ function cloneObjective(objective: TrainingObjective): TrainingObjective {
   return { ...objective, status: "pending" };
 }
 
-function resolveBlockWeekCount(progress: AthleteProgress): number {
-  const comp = progress.onboarding?.competition;
+function resolveBlockWeekCount(progress: AthleteProgress, now: Date): number {
+  const comp = activeCompetitionTarget(progress.onboarding?.competition, now);
   if (comp && comp.weeksOut > 0) {
     return Math.min(MAX_BLOCK_WEEKS, Math.max(DEFAULT_BLOCK_WEEKS, comp.weeksOut + 1));
   }
@@ -129,11 +129,10 @@ function resolveBlockWeekCount(progress: AthleteProgress): number {
 
 function competitionForWeekOffset(
   competition: CompetitionTarget | undefined,
-  weekOffset: number
+  weekOffset: number,
+  now: Date
 ): CompetitionTarget | undefined {
-  if (!competition?.date) return undefined;
-  const projectedNow = addWeeks(new Date(), weekOffset);
-  return resolveCompetitionTarget(competition.type, competition.date, projectedNow);
+  return activeCompetitionTarget(competition, addWeeks(now, weekOffset));
 }
 
 function refillWeeklyMissions(
@@ -286,7 +285,7 @@ function buildPlannedDay({
       trainingDayIndex,
       dayOfWeek,
     },
-    competition: buildContext?.competition,
+    competition: activeCompetitionTarget(progress.onboarding?.competition, now),
     adaptation: sessionAdaptation.backToBack
       ? {
           backToBack: true,
@@ -437,7 +436,8 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
 
   const competition = competitionForWeekOffset(
     progress.onboarding?.competition,
-    weekOffset
+    weekOffset,
+    now
   );
 
   const sourceObjectives =
@@ -560,7 +560,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
 
       const planned = buildPlannedDay({
         foundationSessionsCompleted,
-        now,
+        now: status === "today" ? now : addDays(weekStart, dayOfWeek),
         athlete,
         state,
         progress,
@@ -616,7 +616,7 @@ function buildWeekPlanFromContext(ctx: BuildWeekContext): WeekPlan {
     const projectedDayIndex = trainingDays.indexOf(dayOfWeek);
     const planned = buildPlannedDay({
       foundationSessionsCompleted,
-      now,
+      now: addDays(weekStart, dayOfWeek),
       athlete,
       state,
       progress,
@@ -687,7 +687,7 @@ export function buildTrainingBlockPlan({
   progress: AthleteProgress;
   now?: Date;
 }): TrainingBlockPlan {
-  const totalWeeks = resolveBlockWeekCount(progress);
+  const totalWeeks = resolveBlockWeekCount(progress, now);
   const currentWeekStart = startOfWeek(now);
   const blockReasons: string[] = [];
   const blockUsedExerciseIds = new Set<string>();
@@ -732,7 +732,8 @@ export function buildTrainingBlockPlan({
     const weekStart = addWeeks(currentWeekStart, offset);
     const competition = competitionForWeekOffset(
       progress.onboarding?.competition,
-      offset
+      offset,
+      now
     );
 
     const pulled = pullMissions(missionQueue, sessionsPerWeek, () =>
@@ -765,7 +766,7 @@ export function buildTrainingBlockPlan({
     weeks.push(weekPlan);
   }
 
-  const competition = progress.onboarding?.competition;
+  const competition = activeCompetitionTarget(progress.onboarding?.competition, now);
   if (competition) {
     blockReasons.push(
       `Training block runs ${totalWeeks} weeks toward ${competition.label} on ${new Date(competition.date).toLocaleDateString("en-GB", { month: "short", day: "numeric", year: "numeric" })}.`
