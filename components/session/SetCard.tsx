@@ -116,7 +116,7 @@ export function SetCard({
             <>
               {prescription.duration && <span className="pill text-sm">{prescription.duration} per set</span>}
               {prescription.reps && (
-                <span className="pill text-sm">{prescription.reps}{/^\\d+(?:[-–]\\d+)?$/.test(prescription.reps) ? " reps" : ""}</span>
+                <span className="pill text-sm">{prescription.reps}{/^\d+(?:[-–]\d+)?$/.test(prescription.reps) ? " reps" : ""}</span>
               )}
               {prescription.targetWeight !== undefined && (
                 <span className="pill text-sm">
