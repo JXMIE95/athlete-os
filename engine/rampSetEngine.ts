@@ -44,18 +44,25 @@ export function buildRampSetsForExercise(
 
   const baseline = baselineForExercise(athlete, working.exercise.id);
   const workingWeight = working.prescription.targetWeight;
-  const anchor =
-    workingWeight ?? (baseline ? Math.round(baseline * 0.6) : undefined);
+  const validLoad = (weight: number | undefined): weight is number =>
+    weight !== undefined && Number.isFinite(weight) && weight >= 0;
+  const anchor = validLoad(workingWeight) ? workingWeight :
+    validLoad(baseline) ? Math.round(baseline * 0.6) : undefined;
+  // A standard 20 kg bar is not a universal minimum or safe starting load.
+  // If the athlete's planned load is lower/unknown, ask for a suitable light
+  // implement rather than prescribing a heavier warm-up than the working set.
+  const knownStandardBar = anchor !== undefined && anchor >= BAR_WEIGHT_KG;
 
   const ramps: SessionExercise[] = [
     {
       id: `${working.exercise.id}-ramp-empty`,
       exercise: working.exercise,
       prescription: rampPrescription(
-        "Ramp 1 — empty bar",
+        "Ramp 1 — light bar",
         "8",
-        BAR_WEIGHT_KG,
-        "Own the pattern. No load yet."
+        knownStandardBar ? BAR_WEIGHT_KG : undefined,
+        knownStandardBar ? "Own the pattern with a suitable empty bar." :
+          "Choose a comfortable technique bar no heavier than working load; stop if none is suitable."
       ),
       selectionReason: `Barbell ramp before ${working.exercise.name} — groove the pattern.`,
       sessionPhase: "potentiate",
@@ -63,17 +70,17 @@ export function buildRampSetsForExercise(
     },
   ];
 
-  if (anchor && anchor > BAR_WEIGHT_KG + 5) {
+  if (anchor !== undefined && anchor > BAR_WEIGHT_KG + 5) {
     const forty = Math.max(
       BAR_WEIGHT_KG,
       Math.round(anchor * 0.4 / 2.5) * 2.5
     );
     const sixty = Math.max(
-      forty + 2.5,
+      BAR_WEIGHT_KG,
       Math.round(anchor * 0.6 / 2.5) * 2.5
     );
 
-    ramps.push({
+    if (forty > BAR_WEIGHT_KG && forty < anchor) ramps.push({
       id: `${working.exercise.id}-ramp-40`,
       exercise: working.exercise,
       prescription: rampPrescription(
@@ -87,7 +94,7 @@ export function buildRampSetsForExercise(
       rampSet: true,
     });
 
-    ramps.push({
+    if (sixty > forty && sixty < anchor) ramps.push({
       id: `${working.exercise.id}-ramp-60`,
       exercise: working.exercise,
       prescription: rampPrescription(
