@@ -27,6 +27,7 @@ type SwapSearchInput = {
   lastFormBreakdown?: boolean;
   learningProfile?: AthleteLearningProfile;
   readiness?: ReadinessReport;
+  foundationWeekActive?: boolean;
 };
 
 function resolveListedExercises(
@@ -40,7 +41,7 @@ function resolveListedExercises(
   ]);
 
   return [...new Set(ids)]
-    .map(listedExerciseLookup(input.athlete, input.state, input.readiness))
+    .map(listedExerciseLookup(input.athlete, input.state, input.readiness, input.foundationWeekActive))
     .filter((exercise): exercise is Exercise => Boolean(exercise))
     .filter((exercise) => !exclude.has(exercise.id))
     .filter(exercise => exercise.category === input.currentExercise.category && exercise.movementPattern === input.currentExercise.movementPattern)
@@ -69,7 +70,7 @@ export function findProgressionSwapOptions(
 ): ExerciseSwapOption[] {
   const readiness = input.readiness ?? calculateReadiness(input.state);
   if (input.lastWorkIncomplete || input.lastFormBreakdown || readiness.status !== "green" || readiness.deloadRequired || input.state.deloadRequested ||
-      Object.values(input.state.pain).some(p => p.hasPain && p.severity >= 4)) return [];
+      Object.values(input.state.pain).some(p => p.hasPain && p.severity > 0)) return [];
   const graph = resolveExercise(input.currentExercise).graph;
   const listed = resolveListedExercises(
     [...input.currentExercise.progressionOptions, ...graph.progressionOptions],
@@ -77,7 +78,8 @@ export function findProgressionSwapOptions(
   );
 
   const harder = listed
-    .filter((exercise) => exercise.difficulty === input.currentExercise.difficulty + 1)
+    .filter(exercise => resolveExercise(exercise).graph.difficulty === graph.difficulty + 1)
+    .filter(exercise => exercise.intents.some(intent => input.currentExercise.intents.includes(intent)))
     .filter(exercise => !(input.state.soreness > 7 && ["jump", "land"].includes(exercise.movementPattern)))
     .sort((a, b) => a.difficulty - b.difficulty);
 
