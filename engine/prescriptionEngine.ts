@@ -696,6 +696,10 @@ export function prescribeExercise(input: PrescriptionExerciseInput): SessionExer
     weightDecision = { ...weightDecision, weight: previousWeight, reason: "Load held — recovery or pain takes priority over progression." };
   }
 
+  if (input.performance?.lastWorkIncomplete && previousWeight !== undefined &&
+      weightDecision.weight !== undefined && weightDecision.weight >= previousWeight) {
+    weightDecision = { weight: previousWeight, reason: "Load held because some working sets were missed or unlogged last time." };
+  }
   if (input.performance?.lastFormBreakdown && previousWeight !== undefined &&
       weightDecision.weight !== undefined && weightDecision.weight >= previousWeight) {
     weightDecision = { weight: previousWeight, reason: "Load held because form broke down last time. Repeat with control before increasing weight." };

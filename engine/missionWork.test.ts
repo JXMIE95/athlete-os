@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { prescribeExerciseLegacy } from "./prescriptionEngine";
 import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
@@ -138,5 +139,48 @@ describe("recovery estimate stability", () => {
     const poor = { ...normal, sleepHours: 4, energy: 3, soreness: 8, stress: 8, painSeverity: 6, sessionFatigueAdded: 15 };
     expect(iterate(poor, 65)).toBeLessThan(30);
     expect(calculateRecovery({ ...normal, previousRecovery: 65, sessionFatigueAdded: 20 })).toBeLessThan(calculateRecovery({ ...normal, previousRecovery: 65, sessionFatigueAdded: 5 }));
+  });
+});
+
+describe("progression after incomplete working sets", () => {
+  const workout = session([entry("work", { prescription: { sets: 4, targetRPE: 7 } })]);
+  const state = structuredClone(TODAY_STATE);
+  for (const area of Object.values(state.pain)) area.hasPain = false;
+  const previous = { [exercise.id]: { exerciseId: exercise.id, sessionCount: 2, lastCompletedAt: date,
+    lastWeight: 40, lastTargetRPE: 7, lastRPE: 5, consecutiveUnderTarget: 2 } };
+
+  function nextLoad(logs: SetLog[]) {
+    const history = updateExercisePerformanceFromSession(previous, workout, { work: logs }, date);
+    const record = history[exercise.id];
+    const { prescription } = prescribeExerciseLegacy({ athlete: DEFAULT_ATHLETE, state, exercise,
+      readiness: { score: 100, status: "green", limitingFactors: [] }, performance: record });
+    return { record, prescription };
+  }
+
+  it.each([
+    ["unlogged final set", [log(1), log(2), log(3)]],
+    ["missed final set", [log(1), log(2), log(3), log(4, 40, "missed")]],
+    ["all sets missed", [1, 2, 3, 4].map(n => log(n, 40, "missed"))],
+    ["exercise skipped", []],
+    ["duplicate set number", [log(1), log(1), log(2), log(3)]],
+  ] as const)("holds the last working load after %s", (_, logs) => {
+    const { record, prescription } = nextLoad([...logs]);
+    expect(record.consecutiveUnderTarget).toBe(0);
+    expect(prescription.targetWeight).toBe(40);
+    expect(prescription.loadReason).toContain("missed or unlogged");
+  });
+
+  it("retains a reduction earned by excessive effort on completed work", () => {
+    expect(nextLoad([{ ...log(1), actualRPE: 9 }]).prescription.targetWeight).toBe(35);
+  });
+
+  it("resumes progression after a subsequent fully completed exercise", () => {
+    const { record } = nextLoad([]);
+    const restored = updateExercisePerformanceFromSession({ [exercise.id]: record }, workout,
+      { work: [1, 2, 3, 4].map(n => log(n)) }, date)[exercise.id];
+    expect(restored.lastWorkIncomplete).toBe(false);
+    expect(restored.consecutiveUnderTarget).toBe(1);
+    expect(prescribeExerciseLegacy({ athlete: DEFAULT_ATHLETE, state, exercise,
+      readiness: { score: 100, status: "green", limitingFactors: [] }, performance: restored }).prescription.targetWeight).toBe(45);
   });
 });

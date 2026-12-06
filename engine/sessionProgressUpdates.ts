@@ -112,14 +112,22 @@ export function updateExercisePerformanceFromSession(
   for (const sessionExercise of session.exercises) {
     if (isPreparationExercise(sessionExercise)) continue;
     const expected = getSetCount(sessionExercise.prescription);
-    const logs = [...new Map((setLogs[sessionExercise.id] ?? [])
+    const loggedSets = [...new Map((setLogs[sessionExercise.id] ?? [])
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
-      .map(log => [log.setNumber, log])).values()]
-      .filter(log => log.quality !== "missed").sort((a,b) => a.setNumber - b.setNumber);
+      .map(log => [log.setNumber, log])).values()];
+    const logs = loggedSets.filter(log => log.quality !== "missed").sort((a,b) => a.setNumber - b.setNumber);
+    const formBreakdown = loggedSets.some(log => log.formBreakdown === true);
+    const incomplete = logs.length < expected;
 
     if (logs.length === 0) {
       const id = sessionExercise.exercise.id;
-      if (next[id]) next[id] = { ...next[id], consecutiveUnderTarget: 0, consecutiveOverTarget: 0 };
+      if (next[id]) {
+        next[id] = {
+          ...next[id], lastWorkIncomplete: true, lastRPE: undefined, lastTargetRPE: undefined,
+          lastFormBreakdown: formBreakdown || next[id].lastFormBreakdown,
+          consecutiveUnderTarget: 0, consecutiveOverTarget: 0,
+        };
+      }
       continue;
     }
 
@@ -131,11 +139,11 @@ export function updateExercisePerformanceFromSession(
     const actual = lastSet.actualRPE;
     const validWeight = lastSet.actualWeight !== undefined && Number.isFinite(lastSet.actualWeight) && lastSet.actualWeight >= 0;
     const validRpe = actual !== undefined && Number.isFinite(actual) && actual >= 0 && actual <= 10;
-    const formBreakdown = logs.some(log => log.formBreakdown === true);
     const validEvidence = !session.isDeloadSession && !session.isRecoverySession && logs.length >= expected * 0.7 && target !== undefined && Number.isFinite(target) && actual !== undefined &&
       Number.isFinite(actual) && actual >= 0 && actual <= 10;
     next[exerciseId] = {
       exerciseId,
+      lastWorkIncomplete: incomplete,
       lastFormBreakdown: formBreakdown,
       lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
@@ -143,7 +151,7 @@ export function updateExercisePerformanceFromSession(
       lastRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? actual : undefined,
       lastCompletedAt: completedAt,
       sessionCount: (existing?.sessionCount ?? 0) + 1,
-      consecutiveUnderTarget: !formBreakdown && validEvidence && actual! <= target! - 1 ? (existing?.consecutiveUnderTarget ?? 0) + 1 : 0,
+      consecutiveUnderTarget: !incomplete && !formBreakdown && validEvidence && actual! <= target! - 1 ? (existing?.consecutiveUnderTarget ?? 0) + 1 : 0,
       consecutiveOverTarget: validEvidence && actual! >= target! + 1 ? (existing?.consecutiveOverTarget ?? 0) + 1 : 0,
     };
   }

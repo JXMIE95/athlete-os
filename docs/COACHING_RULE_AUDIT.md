@@ -116,7 +116,7 @@ Source: knowledge/engine-rules. Unverified means evidence has not yet been revie
 | RG-020 | Session Continues After Regression | Unverified | — |
 | RG-021 | Fallback Relaxation Order Fixed | Unverified | — |
 | RG-022 | Contraindication Relaxation Last Resort | Unverified | — |
-| RG-023 | Missed Exercise No Auto Regression | Unverified | — |
+| RG-023 | Missed Exercise No Auto Regression | Partial | Skipped working sets retain the last recorded load and clear stale RPE and progression streaks. Exercise choice and all prescription dimensions are not verified. See `engine/missionWork.test.ts`. |
 | RG-024 | Alternative Preserves Intent Pattern Equipment Class | Unverified | — |
 | RG-025 | Red Readiness Skill Regression | Unverified | — |
 | RG-026 | Filler Removed Before Primary Regression | Unverified | — |

@@ -125,6 +125,7 @@ export default function SessionPage() {
       readiness: workout.decision.readiness,
       athlete: athlete ?? getAthleteOrDefault(),
       excludeIds: session.exercises.map((item) => item.exercise.id),
+      lastWorkIncomplete: progress.exercisePerformance[currentExercise.exercise.id]?.lastWorkIncomplete,
       lastFormBreakdown: progress.exercisePerformance[currentExercise.exercise.id]?.lastFormBreakdown,
       learningProfile: progress.learning,
     };
