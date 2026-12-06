@@ -3,7 +3,8 @@ import { DEFAULT_ATHLETE } from "../data/athlete";
 import { TODAY_STATE } from "../data/state";
 import { WEEKLY_OBJECTIVES } from "../data/objectives";
 import { findExerciseById } from "../data/exerciseLibrary";
-import { estimateSessionMinutes, fitSessionToTimeBudget } from "./sessionDensity";
+import { estimateSessionMinutes, fitSessionToTimeBudget, fillSessionToTimeBudget } from "./sessionDensity";
+import { resolveExercise } from "./exerciseGraph";
 import { buildSession } from "./sessionBuilder";
 import { buildRecoveryDaySession } from "./recoveryDaySession";
 import type { SessionExercise } from "../types/sessionExercise";
@@ -48,4 +49,26 @@ describe("actual session time budget", () => {
       expect(recovery.exercises.length).toBeGreaterThan(0);
     }
   });
+});
+
+it("uses unique, low-fatigue supplemental work when there is time on amber readiness", () => {
+  const state = structuredClone(TODAY_STATE);
+  for (const area of Object.values(state.pain)) area.hasPain = false;
+  state.availableMinutes = 90;
+  const input = {
+    exercises: [], state, athlete: DEFAULT_ATHLETE, missionIntent: "develop_upper_force" as const,
+    readiness: { score: 65, status: "amber" as const, limitingFactors: [] },
+    exercisePerformance: {}, maxJointStress: undefined, maxDifficulty: 3,
+  };
+  const first = fillSessionToTimeBudget(input).exercises;
+  expect(first.length).toBeGreaterThan(0);
+  expect(first.length).toBeLessThanOrEqual(2);
+  const next = fillSessionToTimeBudget({ ...input, exercises: first }).exercises;
+  expect(new Set(next.map(e => e.exercise.id)).size).toBe(next.length);
+  for (const entry of next) {
+    const graph = resolveExercise(entry.exercise).graph;
+    expect(graph.fatigueCost).toBeLessThanOrEqual(50);
+    expect(["accessory", "mobility"]).toContain(graph.prescriptionCategory);
+  }
+  expect(estimateSessionMinutes(next)).toBeLessThanOrEqual(state.availableMinutes);
 });
