@@ -25,8 +25,8 @@ function chain(nodes: ChainInput[]): MovementTreeNode[] {
   return nodes.map((node, i) => {
     const next = i < nodes.length - 1 ? nodes[i + 1].id : undefined;
     const prev = i > 0 ? nodes[i - 1].id : undefined;
-    const progressions = next ? [next] : prev ? [prev] : ["movement-prep"];
-    const regressions = prev ? [prev] : next ? [next] : ["movement-prep"];
+    const progressions = next ? [next] : [];
+    const regressions = prev ? [prev] : [];
     const alternatives =
       node.alternatives && node.alternatives.length > 0
         ? node.alternatives
