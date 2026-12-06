@@ -17,6 +17,7 @@ type SetLogFormProps = {
   setNumber: number;
   prescription: Prescription;
   isFinal?: boolean;
+  initialLog?: SetLog;
   onLog: (log: SetLog) => void;
 };
 
@@ -24,18 +25,19 @@ export function SetLogForm({
   setNumber,
   prescription,
   isFinal = false,
+  initialLog,
   onLog,
 }: SetLogFormProps) {
   const durationBlock = isDurationBlock(prescription);
-  const [formBreakdown, setFormBreakdown] = useState(false);
-  const [movementIssues, setMovementIssues] = useState<MovementQualityDimension[]>([]);
-  const [quality, setQuality] = useState<SetQuality>("good");
-  const [actualRPE, setActualRPE] = useState(prescription.targetRPE ?? 7);
+  const [formBreakdown, setFormBreakdown] = useState(initialLog?.formBreakdown ?? false);
+  const [movementIssues, setMovementIssues] = useState<MovementQualityDimension[]>(initialLog?.movementIssues ?? []);
+  const [quality, setQuality] = useState<SetQuality>(initialLog?.quality ?? "good");
+  const [actualRPE, setActualRPE] = useState(initialLog?.actualRPE ?? prescription.targetRPE ?? 7);
   const [actualReps, setActualReps] = useState(
-    initialRepCount(prescription.reps)
+    initialLog ? initialLog.actualReps?.toString() ?? "" : initialRepCount(prescription.reps)
   );
   const [actualWeight, setActualWeight] = useState(
-    prescription.targetWeight?.toString() ?? ""
+    initialLog ? initialLog.actualWeight?.toString() ?? "" : prescription.targetWeight?.toString() ?? ""
   );
 
   const validReps = actualReps.trim() === "" || (Number.isInteger(Number(actualReps)) && Number(actualReps) >= 0);
