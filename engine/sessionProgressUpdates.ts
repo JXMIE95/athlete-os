@@ -7,7 +7,7 @@ import type {
 } from "../types/sessionResult";
 import type { TrainingSession } from "../types/session";
 import type { SessionSetLogs } from "../types/setLog";
-import { getSetCount, isPreparationExercise } from "../lib/sessionSets";
+import { getSetCount, isPreparationExercise, hasMovementBreakdown, observedMovementIssues } from "../lib/sessionSets";
 
 export function summarizeSession(
   session: TrainingSession,
@@ -116,7 +116,8 @@ export function updateExercisePerformanceFromSession(
       .filter(log => Number.isInteger(log.setNumber) && log.setNumber >= 1 && log.setNumber <= expected)
       .map(log => [log.setNumber, log])).values()];
     const logs = loggedSets.filter(log => log.quality !== "missed").sort((a,b) => a.setNumber - b.setNumber);
-    const formBreakdown = loggedSets.some(log => log.formBreakdown === true);
+    const movementIssues = observedMovementIssues(loggedSets);
+    const formBreakdown = hasMovementBreakdown(loggedSets);
     const incomplete = logs.length < expected;
 
     if (logs.length === 0) {
@@ -125,6 +126,8 @@ export function updateExercisePerformanceFromSession(
         next[id] = {
           ...next[id], lastWorkIncomplete: true, lastRPE: undefined, lastTargetRPE: undefined,
           lastFormBreakdown: formBreakdown || next[id].lastFormBreakdown,
+          lastMovementIssues: movementIssues.length ? movementIssues : next[id].lastMovementIssues,
+          lastCompletedAt: completedAt,
           consecutiveUnderTarget: 0, consecutiveOverTarget: 0,
         };
       }
@@ -139,12 +142,13 @@ export function updateExercisePerformanceFromSession(
     const actual = lastSet.actualRPE;
     const validWeight = lastSet.actualWeight !== undefined && Number.isFinite(lastSet.actualWeight) && lastSet.actualWeight >= 0;
     const validRpe = actual !== undefined && Number.isFinite(actual) && actual >= 0 && actual <= 10;
-    const validEvidence = !session.isDeloadSession && !session.isRecoverySession && logs.length >= expected * 0.7 && target !== undefined && Number.isFinite(target) && actual !== undefined &&
+    const validEvidence = !session.isDeloadSession && !session.isRecoverySession && logs.length >= expected * 0.7 && target !== undefined && Number.isFinite(target) && target >= 0 && target <= 10 && actual !== undefined &&
       Number.isFinite(actual) && actual >= 0 && actual <= 10;
     next[exerciseId] = {
       exerciseId,
       lastWorkIncomplete: incomplete,
       lastFormBreakdown: formBreakdown,
+      lastMovementIssues: movementIssues.length ? movementIssues : undefined,
       lastWeight: validWeight ? lastSet.actualWeight : existing?.lastWeight,
       lastReps: lastSet.actualReps,
       lastTargetRPE: validWeight && validRpe && (!session.isDeloadSession || (target !== undefined && actual! >= target + 1)) ? target : undefined,
