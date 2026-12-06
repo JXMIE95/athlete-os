@@ -9,7 +9,10 @@ import { buildRecoveryDaySession } from "./recoveryDaySession";
 import { buildPainActivationBlock } from "./painAdaptation";
 import { buildSession } from "./sessionBuilder";
 import { calculateReadiness } from "./readiness";
-import { findProgressionSwapOptions, findRegressionSwapOptions } from "./exerciseSwap";
+import { findProgressionSwapOptions, findRegressionSwapOptions, findDislikeSwapOptions } from "./exerciseSwap";
+import { deriveExerciseSelectionLimits, explosiveRestriction } from "./exerciseLimits";
+import { findAlternativeOptions } from "./exerciseAlternative";
+import { resolveExercise } from "./exerciseGraph";
 import { STARTER_WEEK_EXERCISES } from "../data/exercises/goldStandard";
 
 const readiness = calculateReadiness(state);
@@ -64,5 +67,48 @@ describe("exercise IDs used in coaching routines", () => {
     expect(findRegressionSwapOptions(input).map(option => option.exercise.id)).toContain("bodyweight-squat");
     expect(findProgressionSwapOptions({ ...input, athlete: { ...athlete, equipmentAccess: [] } })
       .map(option => option.exercise.id)).not.toContain("front-squat");
+  });
+});
+
+describe("shared exercise eligibility", () => {
+  it("caps advanced athletes at difficulty three throughout amber readiness", () => {
+    const advanced = { ...athlete, trainingAge: "advanced" as const };
+    for (const score of [55, 69, 70, 74]) {
+      expect(deriveExerciseSelectionLimits(advanced, state, {
+        readinessOverride: { score, status: "amber", limitingFactors: [] },
+      }).maxDifficulty).toBe(3);
+    }
+  });
+
+  it("blocks impact and change-of-direction drills around moderate knee pain", () => {
+    const painful = { ...state, pain: { ...state.pain, knee: { hasPain: true, severity: 4 } } };
+    const base = findExerciseById("goblet-squat")!;
+    for (const pattern of ["jump", "land", "sprint", "change_direction", "decelerate"] as const) {
+      const exercise = { ...base, movementPattern: pattern };
+      expect(explosiveRestriction(exercise, resolveExercise(base).graph, painful,
+        { score: 90, status: "green", limitingFactors: [] })).toBeDefined();
+    }
+  });
+
+  it("does not offer a harder exercise as a dislike swap", () => {
+    const currentExercise = findExerciseById("bodyweight-squat")!;
+    const options = findDislikeSwapOptions({ currentExercise, athlete, state, missionIntent: "develop_lower_force", readiness });
+    expect(options.every(({ exercise }) =>
+      resolveExercise(exercise).graph.difficulty <= resolveExercise(currentExercise).graph.difficulty)).toBe(true);
+    expect(options.map(o => o.exercise.id)).not.toContain("front-squat");
+  });
+
+  it("preserves intent and equipment eligibility when finding an equipment alternative", () => {
+    const currentExercise = findExerciseById("goblet-squat")!;
+    const options = findAlternativeOptions({
+      currentExercise, athlete, state, availableEquipment: ["bodyweight"], missionIntent: "develop_lower_force", readiness,
+    });
+    expect(options.map(e => e.id)).toContain("bodyweight-squat");
+    for (const exercise of options) {
+      expect(exercise.movementPattern).toBe(currentExercise.movementPattern);
+      expect(exercise.intents.some(i => currentExercise.intents.includes(i))).toBe(true);
+      expect(exercise.equipment).toContain("bodyweight");
+      expect(exercise.difficulty).toBeLessThanOrEqual(currentExercise.difficulty);
+    }
   });
 });
