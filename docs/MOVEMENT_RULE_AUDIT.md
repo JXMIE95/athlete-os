@@ -24,14 +24,14 @@ Source: `knowledge/movement-library/movement-engine-rules.md`. This register cov
 | M018 | Zero Pain For Progression | Implemented | shouldProgressMovement rejects nonzero pain; movementRules.test.ts #446. |
 | M019 | Pain Forces Global Low Stress | Unverified | Review against live engine and targeted tests required. |
 | M020 | Intent-Preserving Fallback Order | Unverified | Review against live engine and targeted tests required. |
-| M021 | Gate Eccentric Control | Partial | Control gate tested #446; next-prescription response to explicit control failure committed, pending latest CI. |
-| M022 | Gate Position Integrity | Partial | Position gate tested #446; linked regression on explicit position issues committed, pending latest CI. |
-| M023 | Gate Repeatability | Partial | Repeatability gate tested #446; reduced working volume after explicit repeatability failure pending CI. |
+| M021 | Gate Eccentric Control | Partial | Control gate tested #446; specific observed control issue recorded by logger, blocks progression, and next prescription restores controlled tempo (#469). Complete measured assessment integration remains outstanding. |
+| M022 | Gate Position Integrity | Partial | Position gate tested #446; progressionJourney.test.ts verifies observed position failure triggers linked regression and controlled tempo (#469). Starter-specific regression pending latest CI. |
+| M023 | Gate Repeatability | Partial | Repeatability gate tested #446; progressionJourney.test.ts verifies explicit repeatability issue reduces sets (#469). |
 | M024 | Gate Pain-Free Dimension | Implemented | Pain-free dimension gate tested in movementRules.test.ts #446. |
 | M025 | All Gates Must Pass | Implemented | evaluateMovementQuality gates.every and shouldProgressMovement check; all six failure tests #446. |
 | M026 | Overall Score Threshold | Partial | Overall score >=7 plus complete observations in shouldProgressMovement; targeted boundary test still needed. |
 | M027 | Stable Sessions Requirement | Implemented | Two stable sessions required; movementRules.test.ts verifies one session rejected #446. |
-| M028 | ROM Minimum Standard | Partial | ROM gate and progression block tested #446; controlled range cue and linked regression pending CI; automatic ROM-specific prep outstanding. |
+| M028 | ROM Minimum Standard | Partial | ROM gate tested #446; specific range issue produces controlled-range cue and regression selection (#469). Automatic ROM-specific prep outstanding. |
 | M029 | Stability Under Load | Implemented | Stability below 7 maps to skill demand gate; tested #446. |
 | M030 | Quality Fail Triggers Regression Check | Implemented | Failed explicit quality gates return shouldRegressMovement true; all six tested #446. |
 | M031 | Blueprint Base Requirements | Unverified | Review against live engine and targeted tests required. |
@@ -46,14 +46,14 @@ Source: `knowledge/movement-library/movement-engine-rules.md`. This register cov
 | M040 | Min Max Progression Bounds | Partial | Upper difficulty cap enforced and readiness caps coherent, tested #446; minimum bound is not a hard constraint yet. |
 | M041 | Progression Level Scale | Unverified | Review against live engine and targeted tests required. |
 | M042 | Training Age Cap | Unverified | Review against live engine and targeted tests required. |
-| M043 | Regress On Gate Fail | Partial | Gate failure triggers regression decision, tested #446; observed issue integration pending CI, numerical assessments not wired to live state. |
+| M043 | Regress On Gate Fail | Partial | Gate failure triggers regression decision (#446); explicit quality observation triggers eligible linked regression in live engine, progressionJourney.test.ts #469. Numeric assessment integration outstanding. |
 | M044 | Regress On Pain Above Three | Unverified | Review against live engine and targeted tests required. |
 | M045 | Green Readiness For Progression | Unverified | Review against live engine and targeted tests required. |
 | M046 | No Skip-Level Progression | Implemented | Assessment must match current level; tree endpoints ordered and no wrong-direction links; movementRules.test.ts #446. |
 | M047 | Red Readiness Regression | Unverified | Review against live engine and targeted tests required. |
-| M048 | Eccentric Fail Prescription Response | Unverified | Review against live engine and targeted tests required. |
-| M049 | Repeatability Fail Volume Cut | Unverified | Review against live engine and targeted tests required. |
-| M050 | Position Fail Complexity Cut | Unverified | Review against live engine and targeted tests required. |
+| M048 | Eccentric Fail Prescription Response | Partial | prescriptionEngine.ts sets controlled tempo for prior control failure; movement issue pathway tested #469. Specific eccentric observation and alternative range response require more tests. |
+| M049 | Repeatability Fail Volume Cut | Partial | prescriptionEngine.ts reduces working sets for repeatability issue; progressionJourney.test.ts verifies next prescription volume reduction (#469). |
+| M050 | Position Fail Complexity Cut | Partial | Position issue triggers appropriate linked regression and controlled tempo; progressionJourney.test.ts #469. No guarantee of a replacement in every family. |
 | M051 | Readiness Progression Cap Table | Partial | Readiness requirement cap table green 5 amber 3 red 2; red cap tested #446; full tier tests outstanding. |
 | M052 | Red Readiness Low Joint Stress | Unverified | Review against live engine and targeted tests required. |
 | M053 | Amber Readiness Moderate Stress Default | Unverified | Review against live engine and targeted tests required. |
@@ -87,6 +87,6 @@ Source: `knowledge/movement-library/movement-engine-rules.md`. This register cov
 | M081 | Explain Search Relaxation | Unverified | Review against live engine and targeted tests required. |
 | M082 | Explain Skipped Components | Unverified | Review against live engine and targeted tests required. |
 | M083 | Explain Pain Activation | Unverified | Review against live engine and targeted tests required. |
-| M084 | Explain Gate Messages | Unverified | Review against live engine and targeted tests required. |
+| M084 | Explain Gate Messages | Partial | adaptationEngine.ts explains actual reported movement issue in regression flags; progressionJourney.test.ts #469. Numerical assessment gate message integration still outstanding. |
 | M085 | Explain Session Density | Unverified | Review against live engine and targeted tests required. |
 | M086 | Explain Final Session Stats | Unverified | Review against live engine and targeted tests required. |
