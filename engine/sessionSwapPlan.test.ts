@@ -44,3 +44,20 @@ describe("live swap plan", () => {
     expect(planSessionSwap({ ...input, replacement: working("goblet-squat", 40) })).toHaveProperty("error");
   });
 });
+
+describe("ramp load safety", () => {
+  it("does not prescribe a standard 20 kg bar when working load is below it", () => {
+    const light = { ...original, prescription: { ...original.prescription, targetWeight: 10 } };
+    const result = buildRampSetsForExercise(light, athlete, readiness);
+    expect(result.length).toBeGreaterThan(0);
+    expect(result.every(e => e.prescription.targetWeight === undefined || e.prescription.targetWeight <= 10)).toBe(true);
+  });
+  it("keeps intermediate ramp loads unique and below working load", () => {
+    for (const weight of [27.5, 30, 40, 60, 100]) {
+      const result = buildRampSetsForExercise({ ...original, prescription: { ...original.prescription, targetWeight: weight } }, athlete, readiness);
+      const weights = result.map(e => e.prescription.targetWeight);
+      expect(new Set(weights).size).toBe(weights.length);
+      expect(weights.every(w => w !== undefined && w < weight)).toBe(true);
+    }
+  });
+});
