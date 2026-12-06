@@ -144,16 +144,19 @@ describe("recovery estimate stability", () => {
 });
 
 describe("progression after incomplete working sets", () => {
-  const workout = session([entry("work", { prescription: { sets: 4, targetRPE: 7 } })]);
-  const state = structuredClone(TODAY_STATE);
+  const state = { ...structuredClone(TODAY_STATE), availableMinutes: 60, soreness: 4 };
   for (const area of Object.values(state.pain)) area.hasPain = false;
+  const athlete = { ...DEFAULT_ATHLETE, goals: ["athletic_performance" as const] };
+  const readiness = { score: 100, status: "green" as const, limitingFactors: [] };
+  const priorRx = prescribeExerciseLegacy({ athlete, state, exercise, readiness }).prescription;
+  const workout = session([entry("work", { prescription: priorRx })]);
   const previous = { [exercise.id]: { exerciseId: exercise.id, sessionCount: 2, lastCompletedAt: date,
     lastWeight: 40, lastTargetRPE: 7, lastRPE: 5, consecutiveUnderTarget: 2 } };
 
   function nextLoad(logs: SetLog[]) {
     const history = updateExercisePerformanceFromSession(previous, workout, { work: logs }, date);
     const record = history[exercise.id];
-    const { prescription } = prescribeExerciseLegacy({ athlete: DEFAULT_ATHLETE, state, exercise,
+    const { prescription } = prescribeExerciseLegacy({ athlete, state, exercise,
       readiness: { score: 100, status: "green", limitingFactors: [] }, performance: record });
     return { record, prescription };
   }
@@ -181,7 +184,7 @@ describe("progression after incomplete working sets", () => {
       { work: [1, 2, 3, 4].map(n => log(n)) }, date)[exercise.id];
     expect(restored.lastWorkIncomplete).toBe(false);
     expect(restored.consecutiveUnderTarget).toBe(1);
-    expect(prescribeExerciseLegacy({ athlete: DEFAULT_ATHLETE, state, exercise,
+    expect(prescribeExerciseLegacy({ athlete, state, exercise,
       readiness: { score: 100, status: "green", limitingFactors: [] }, performance: restored }).prescription.targetWeight).toBe(45);
   });
 });
