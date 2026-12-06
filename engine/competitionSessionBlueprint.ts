@@ -2,20 +2,6 @@ import type { CompetitionTarget, CompetitionPhase } from "../types/competition";
 import type { TrainingObjective } from "../types/objectives";
 import type { SessionBlueprint, SessionComponent } from "../types/sessionBlueprint";
 
-function stripFillers(components: SessionComponent[]): SessionComponent[] {
-  return components.filter((c) => !c.filler);
-}
-
-function makeOptionalKinds(
-  components: SessionComponent[],
-  kinds: SessionComponent["kind"][]
-): SessionComponent[] {
-  const kindSet = new Set(kinds);
-  return components.map((c) =>
-    kindSet.has(c.kind) ? { ...c, optional: true, filler: true } : c
-  );
-}
-
 function peakRaceComponents(
   competition: CompetitionTarget,
   mission: TrainingObjective,
@@ -32,7 +18,7 @@ function peakRaceComponents(
 
   if (!runningTypes.has(competition.type)) return components;
 
-  if (mission.id === "zone-2" || mission.id === "power") {
+  if (mission.id === "power") {
     const hasSprint = components.some((c) => c.movementPattern === "sprint");
     if (!hasSprint) {
       return [
@@ -58,24 +44,9 @@ function peakRaceComponents(
 }
 
 function taperComponents(components: SessionComponent[]): SessionComponent[] {
-  return stripFillers(
-    makeOptionalKinds(components, [
-      "power",
-      "strength",
-      "posterior_chain",
-      "single_leg",
-      "conditioning",
-      "accessory",
-    ])
-  ).concat([
-    {
-      kind: "mobility",
-      movementPattern: "mobility",
-      category: "mobility",
-      searchIntent: "improve_mobility",
-      filler: true,
-    },
-  ]);
+  // Retain the primary mission and preparation. Reduce its working dose in
+  // the prescription engine instead of deleting it and triggering fallback.
+  return components.filter(c => !c.filler && !c.optional && c.kind !== "accessory");
 }
 
 function buildPhaseComponents(
